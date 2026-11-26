@@ -70,6 +70,15 @@ export const SETTINGS_TOUR = {
 // Highlights per release, shown once after an update (newest first).
 export const RELEASE_NOTES = [
   {
+    version: "2.4.1",
+    title: "What's new in SaralForce 2.4.1",
+    items: [
+      "SOQL tab redesign: Query Tools sit under the editor, the editor wraps long queries and grows as you type, History and Saved Queries are list pickers, and results use the full width so more columns fit.",
+      "Show API Names now adds a Custom or Standard chip next to each API name.",
+      "Smaller fixes and polish."
+    ]
+  },
+  {
     version: "2.4.0",
     title: "What's new in SaralForce 2.4.0",
     items: [

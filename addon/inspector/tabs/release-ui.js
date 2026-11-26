@@ -2,6 +2,7 @@
 import {SearchSelect} from "../shared/combo.js";
 import {TYPE_PRESETS, TYPE_PICK, TYPE_BY_NAME, ALL_TYPES, allTypes, otherTypes, typeLabel, presetTypes} from "../../core/deploy.js";
 import {diffLines, diffStats, sideBySide} from "../../core/text-diff.js";
+import {parseDataMapper, diffDataMappers} from "../../core/omni-datamapper.js";
 import {useRelease, setRelease, loadOrgs, orgByHost, setGitBranch} from "./release-state.js";
 import {listBranches} from "../shared/github.js";
 import {hasValidConfig} from "../../llm/llm-service.js";
@@ -242,13 +243,44 @@ export function DateRange({from, to, onChange, disabled, picks}) {
 const MAX_DIFF_ROWS = 3000;
 
 // Side-by-side diff: target (what's there now) vs source (incoming).
+const dataMapperFromText = xml => { try { return parseDataMapper(xml); } catch (e) { return null; } };
+
+// A Data Mapper diff in words (target now → incoming), from the same
+// comparison the OmniStudio tab uses; null when either side won't parse.
+function dataMapperDiff(row) {
+  if (row.type !== "OmniDataTransform" || !row.sourceText || !row.targetText) return null;
+  const a = dataMapperFromText(row.targetText);
+  const b = dataMapperFromText(row.sourceText);
+  return a && b ? diffDataMappers(a, b) : null;
+}
+const DM_RESULT = {changed: "Changed", order: "Order differs", left: "Only in target", right: "Incoming only", ambiguous: "Needs manual match"};
+const dmValue = v => (v === "" || v == null ? "not set" : String(v));
+
 export function DiffView({row, heading}) {
+  const [rawLines, setRawLines] = React.useState(false);
+  const dm = React.useMemo(() => dataMapperDiff(row), [row.key, row.sourceText, row.targetText]);
   const data = React.useMemo(() => {
     const rows = diffLines(row.targetText || "", row.sourceText || "");
     return {stats: diffStats(rows), pairs: sideBySide(rows, {context: 3})};
   }, [row.key, row.sourceText, row.targetText]);
   const pairs = data.pairs.slice(0, MAX_DIFF_ROWS);
+  if (dm && !rawLines) {
+    const changed = dm.rows.filter(r => r.status !== "same");
+    return h("div", {className: "rel-diff-wrap"},
+      h("div", {className: "rel-diff-head"},
+        h("span", null, "Data Mapper: target now  →  source (incoming)"),
+        h("button", {className: "btn btn-secondary btn-sm", onClick: () => setRawLines(true)}, "Show XML lines")),
+      h("div", {className: "insp-meta"}, dm.summary.replace(/only on the left/g, "only in the target").replace(/only on the right/g, "incoming only") + " Rows are matched by global key, else by what they map."),
+      dm.header.filter(x => !x.minor).length > 0 && h("div", {className: "insp-meta"},
+        dm.header.filter(x => !x.minor).map(x => `${x.field}: ${dmValue(x.left)} → ${dmValue(x.right)}`).join(" · ")),
+      changed.length > 0 && h("table", {className: "insp-table"},
+        h("tbody", null, changed.slice(0, 200).map((r, i) => h("tr", {key: i},
+          h("td", null, DM_RESULT[r.status] || r.status),
+          h("td", {className: "ff-mono"}, r.label),
+          h("td", null, r.changes.map(c => `${c.field}: ${dmValue(c.left)} → ${dmValue(c.right)}`).join(" · ") || r.note || ""))))));
+  }
   return h("div", {className: "rel-diff-wrap"},
+    dm && h("button", {className: "btn btn-secondary btn-sm", onClick: () => setRawLines(false)}, "Show Data Mapper changes"),
     h("div", {className: "rel-diff-head"},
       h("span", null, heading || (row.status === "new" ? "Only in source (new in target)" : row.status === "deleted" ? "Only in target" : "Target now  →  Source (incoming)")),
       h("span", {className: "rel-diff-stat"},

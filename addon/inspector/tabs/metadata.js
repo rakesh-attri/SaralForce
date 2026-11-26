@@ -31,6 +31,9 @@ import {openMetadataInTab, metadataTargetFromUrl, isInspectorTab} from "../share
 // True when this page is the inspector opened in its own browser tab.
 const inTab = isInspectorTab();
 import {listCmdtTypes} from "../shared/cmdt-data.js";
+import {currentOrgConn} from "../shared/deploy-api.js";
+import {omniCapability, listOmni, getAllDataMappers} from "../shared/omni-api.js";
+import {searchDataMappers} from "../../core/omni-datamapper.js";
 
 const h = React.createElement;
 
@@ -508,7 +511,43 @@ function SchemaView({pkg, onTogglePkg}) {
                   h("span", {className: "usr-kv-k"}, r.edit ? "Read & edit" : r.read ? "Read only" : "No access")))
               : picked.rows.map((r, i) => h("div", {key: i, className: "usr-kv-row"},
                   h("span", {className: "usr-kv-v"}, r.MetadataComponentName),
-                  h("span", {className: "usr-kv-k"}, r.MetadataComponentType))))))));
+                  h("span", {className: "usr-kv-k"}, r.MetadataComponentType)))),
+          picked.what === "used" && !picked.loading && h(DataMapperUsage, {key: picked.field, object: describe.name, field: picked.field})))));
+}
+
+// OmniStudio Data Mappers that read or write a field: not in Salesforce's
+// dependency data, so they are scanned on request (retrieves every mapper).
+function DataMapperUsage({object, field}) {
+  const [state, setState] = React.useState(null);
+  const org = React.useMemo(() => {
+    const conn = currentOrgConn();
+    return {host: conn.host, conn, name: "this org"};
+  }, []);
+  const [has, setHas] = React.useState(null);
+  React.useEffect(() => { omniCapability(org).then(c => setHas(c.types.OmniDataTransform === "supported")); }, []);
+  if (!has) return null;
+  const run = async () => {
+    setState({busy: "Listing Data Mappers…"});
+    try {
+      const rows = await listOmni(org, "OmniDataTransform");
+      const all = await getAllDataMappers(org, rows, {onStatus: s => setState({busy: s})});
+      const hits = searchDataMappers(all, `${object}.${field}`).map(r => ({...r, matches: r.matches.filter(m => /field/.test(m.where))})).filter(r => r.matches.length);
+      setState({hits, scanned: all.filter(a => a.mapper).length});
+    } catch (e) {
+      setState({error: e.message});
+    }
+  };
+  return h("div", {className: "md-dm-usage"},
+    !state && h("button", {className: "btn btn-secondary btn-sm", onClick: run, title: "Reads every Data Mapper of this org (read-only)"}, "Search Data Mappers too"),
+    state && state.busy && h("div", {className: "insp-meta"}, state.busy),
+    state && state.error && h("div", {className: "insp-error"}, state.error),
+    state && state.hits && h("div", {className: "usr-kv"},
+      h("div", {className: "insp-meta"}, state.hits.length
+        ? `OmniStudio Data Mappers (${state.hits.length} of ${state.scanned} scanned):`
+        : `No Data Mapper reads or writes ${object}.${field} (${state.scanned} scanned; dynamic paths can't be seen).`),
+      state.hits.map(r => h("div", {key: r.fullName, className: "usr-kv-row"},
+        h("span", {className: "usr-kv-v"}, r.name),
+        h("span", {className: "usr-kv-k"}, `Data Mapper ${r.type} · ${[...new Set(r.matches.map(m => m.where.replace(" field", "")))].join(" & ")}`)))));
 }
 
 // ─── Metadata tab ────────────────────────────────────────────────────

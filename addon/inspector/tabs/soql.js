@@ -5,7 +5,7 @@ import {toCsv, downloadText, flattenRecord, columnsOf} from "../shared/csv.js";
 import {soqlFromObject, formatSoql as formatSoqlText} from "../../core/soql.js";
 import {runSoql, runSoqlMore} from "../shared/query.js";
 import {useSfTimeZoneTick} from "../shared/format.js";
-import {ffIcon, FF_I_DB, FF_I_CLOCK, FF_I_BOOKMARK, FF_I_SLIDERS, FF_I_DOWNLOAD, FF_I_DOC} from "../shared/icons.js";
+import {ffIcon, FF_I_DB, FF_I_CLOCK, FF_I_BOOKMARK, FF_I_SLIDERS, FF_I_DOWNLOAD} from "../shared/icons.js";
 import {ResultTable} from "../shared/result-table.js";
 import {suggestSoqlFix, soqlFromText, explainSoql} from "../shared/ai.js";
 import {ffLoadJson, ffSaveJson, useFfSession} from "../shared/session-state.js";
@@ -72,6 +72,7 @@ function SoqlTab() {
   const [history, setHistory] = React.useState(() => ffLoadJson("ff_soql_history", []));
   const [saved, setSaved] = React.useState(() => ffLoadJson("ff_soql_saved", []));
   const [saveLabel, setSaveLabel] = React.useState("");
+  const [savedPick, setSavedPick] = React.useState("");
   const [resultFilter, setResultFilter] = React.useState("");
   const [fieldCat, setFieldCat] = React.useState("All");
   const [sortCol, setSortCol] = React.useState(null);
@@ -82,24 +83,12 @@ function SoqlTab() {
   // A new filter or sort order starts from the first page.
   React.useEffect(() => { setPage(0); }, [resultFilter, sortCol, sortDir]);
   const taRef = React.useRef(null);
-  const hlRef = React.useRef(null);
-  const gutterRef = React.useRef(null);
   const [celeb, setCeleb] = React.useState(0);
   const objectsRef = React.useRef(objects);
   objectsRef.current = objects;
   const acDescribe = React.useCallback(name => ffDescribeObject(name, {tooling: useTooling}), [useTooling]);
   const acObjects = React.useCallback(async () => objectsRef.current, []);
   const ac = useSoqlAutocomplete({taRef, setQuery, describe: acDescribe, listObjects: acObjects});
-
-  const lineCount = Math.max(1, String(query || "").split("\n").length);
-  const onTermScroll = e => {
-    const t = e.target;
-    if (hlRef.current) {
-      hlRef.current.scrollTop = t.scrollTop;
-      hlRef.current.scrollLeft = t.scrollLeft;
-    }
-    if (gutterRef.current) gutterRef.current.scrollTop = t.scrollTop;
-  };
 
   React.useEffect(() => {
     let stale = false;
@@ -633,8 +622,9 @@ function SoqlTab() {
   return h("div", {className: "insp-panel"},
     h("div", {className: "soql-layout"},
 
-      // ── Left column (1/4): settings · row limit · history · saved ──
-      h("div", {className: "soql-side"},
+      // ── Left column: LLM assistant, history, saved queries ──
+      h("div", {className: "soql-col soql-col-left"},
+      h("div", {className: "soql-side soql-area-llm"},
         h("div", {className: "sq3-card sq3-card-llm"},
           h("div", {className: "sq3-card-h"},
             h("span", {className: "sq3-card-ico", "aria-hidden": "true"}, "✨"),
@@ -681,28 +671,11 @@ function SoqlTab() {
               h("li", {key: 4}, "Return here and tick Enable LLM assistance.")),
             h("div", {className: "sq3-card-sub"},
               "Your API key stays in this browser and is only sent to your chosen provider."))
-        ),
-        h("div", {className: "sq3-card"},
-          h("div", {className: "sq3-card-h"},
-            h("span", {className: "sq3-card-ico", "aria-hidden": "true"}, ffIcon(FF_I_SLIDERS)),
-            h("span", {className: "sq3-card-t"}, "Query Tools")),
-          h("label", {className: "insp-field sq3-field"},
-            h("span", null, "Row Limit"),
-            h("input", {
-              type: "number",
-              min: 1,
-              max: 20000,
-              value: limit,
-              onChange: e => setLimit(e.target.value)
-            })
-          ),
-          h("button", {
-            className: "btn btn-primary sq3-run",
-            disabled: loading,
-            onClick: () => run()
-          }, loading ? "Running…" : "▶ Run SOQL",
-            h("span", {className: "sq3-kbd-hint"}, "Ctrl+Enter"))
-        ),
+        )
+      ),
+
+      // ── Below-left: history + saved queries (lines up with Available Fields) ──
+      h("div", {className: "soql-side soql-area-hist"},
         h("div", {className: "sq3-card"},
           h("div", {className: "sq3-card-h"},
             h("span", {className: "sq3-card-ico", "aria-hidden": "true"}, ffIcon(FF_I_CLOCK)),
@@ -732,30 +705,28 @@ function SoqlTab() {
           h("div", {className: "sq3-card-h"},
             h("span", {className: "sq3-card-ico", "aria-hidden": "true"}, ffIcon(FF_I_BOOKMARK)),
             h("span", {className: "sq3-card-t"}, "Saved Queries")),
-          h("div", {className: "sq3-card-sub"}, "Save a query to reuse it later."),
-          saved.length > 0 && h("div", {className: "sq3-saved-list"},
-            saved.slice(0, 12).map(s =>
-              h("div", {
-                key: s.label,
-                className: "sq3-saved-row",
-                role: "button",
-                tabIndex: 0,
-                title: s.q,
-                onClick: () => setQuery(s.q),
-                onKeyDown: e => { if (e.key === "Enter") setQuery(s.q); }
-              },
-                h("span", {className: "sq3-saved-ico", "aria-hidden": "true"}, ffIcon(FF_I_DOC)),
-                h("span", {className: "sq3-saved-tx"},
-                  h("span", {className: "sq3-saved-label"}, s.label),
-                  h("span", {className: "sq3-saved-q"}, s.q)),
-                h("span", {className: "sq3-saved-chev", "aria-hidden": "true"}, "›"),
-                h("button", {
-                  className: "sq3-saved-x",
-                  title: `Delete "${s.label}"`,
-                  onClick: (e) => { e.stopPropagation(); deleteSaved(s.label); }
-                }, "×"))
+          h("label", {className: "insp-field sq3-field"},
+            h("select", {
+              value: savedPick,
+              "aria-label": "Saved queries",
+              onChange: e => {
+                const s = saved.find(x => x.label === e.target.value);
+                setSavedPick(e.target.value);
+                if (s) setQuery(s.q);
+              }
+            },
+              h("option", {value: ""}, saved.length ? "Select saved query" : "No saved queries yet"),
+              saved.map(s =>
+                h("option", {key: s.label, value: s.label, title: s.q},
+                  `${s.label} — ${s.q.slice(0, 50)}`)
+              )
             )
           ),
+          savedPick && h("button", {
+            className: "btn btn-secondary btn-sm",
+            onClick: () => { deleteSaved(savedPick); setSavedPick(""); },
+            title: `Delete "${savedPick}"`
+          }, "Delete selected"),
           h("div", {className: "soql-save-row"},
             h("input", {
               className: "soql-save-input",
@@ -772,9 +743,15 @@ function SoqlTab() {
           )
         ),
       ),
+        // Fills the free space under the cards with the SaralForce wolf.
+        h("div", {className: "sq3-card sq3-mascot-card", "aria-hidden": "true"},
+          h("img", {className: "sq3-mascot", src: "mascot-mini.webp", alt: "",
+            width: 110, height: 110, draggable: false, loading: "lazy"}))
+      ), // soql-col-left
 
-      // ── Right column (3/4): editor · field explorer · results ──
-      h("div", {className: "soql-main"},
+      // ── Right column: editor, query tools, fields ──
+      h("div", {className: "soql-col soql-col-right"},
+      h("div", {className: "soql-main soql-area-editor"},
         h("div", {className: "sq3-card sq3-editor-card"},
           h("div", {className: "insp-card-header sq3-card-head"},
             h("div", {className: "sq3-title-wrap"},
@@ -782,7 +759,7 @@ function SoqlTab() {
               h("div", null,
                 h("div", {className: "insp-card-title"}, "SOQL Query Editor"),
                 h("div", {className: "sq3-card-sub"},
-                  "Write and execute SOQL queries against your Salesforce org."))),
+                  "Write and execute SOQL queries against your SF org."))),
             h("div", {className: "insp-card-actions"},
               apiToggle("Tooling API",
                 "Use the Salesforce Tooling API for objects and metadata available through Setup.",
@@ -791,18 +768,6 @@ function SoqlTab() {
                 "Retrieve deleted records from the Salesforce Recycle Bin.",
                 useRecycle, on => setApiMode(on ? "recycle" : "standard"))
             )
-          ),
-          h("div", {className: "sq3-editor-actions"},
-            h("button", {
-              className: "btn btn-secondary btn-sm",
-              disabled: !query.trim(),
-              onClick: saveCurrent
-            }, "Save Query"),
-            h("button", {
-              className: "btn btn-secondary btn-sm",
-              disabled: loading,
-              onClick: clearQuery
-            }, "Clear")
           ),
           useLlm && h("div", {className: "soql-save-row soql-ai-row"},
             h("input", {
@@ -850,23 +815,20 @@ function SoqlTab() {
               }, "Dismiss"))),
         h("div", {className: "soql-editor-box"},
           h("div", {className: "soql-term"},
-            h("div", {className: "soql-gutter", ref: gutterRef, "aria-hidden": "true"},
-              Array.from({length: lineCount}, (_, i) =>
-                h("div", {key: i, className: "soql-ln"}, String(i + 1)))),
             h("div", {className: "soql-pane"},
-              h("pre", {className: "soql-hl", ref: hlRef, "aria-hidden": "true"},
-                h("code", {dangerouslySetInnerHTML: {__html: soqlHighlight(query)}})),
+              h("pre", {className: "soql-hl", "aria-hidden": "true"},
+                h("code", {dangerouslySetInnerHTML: {__html: soqlHighlight(query) + "\n"}})),
               h("textarea", {
                 ref: taRef,
                 className: "insp-soql",
                 value: query,
                 spellCheck: false,
-                wrap: "off",
+                wrap: "soft",
                 onChange: e => {
                   setQuery(e.target.value);
                   ac.refresh(e.target.value, e.target.selectionStart);
                 },
-                onScroll: e => { onTermScroll(e); ac.close(); },
+                onScroll: () => ac.close(),
                 onBlur: ac.close,
                 onClick: ac.close,
                 "aria-autocomplete": "list",
@@ -891,11 +853,23 @@ function SoqlTab() {
             h("span", null,
               h("kbd", null, "Ctrl"), " / ", h("kbd", null, "⌘"),
               " + ", h("kbd", null, "Enter"), " to run"),
-            h("button", {
-              className: "sq3-format-btn",
-              onClick: formatSoql,
-              title: "Format query"
-            }, "Ctrl+/ Format")
+            h("span", {className: "soql-hint-actions"},
+              h("button", {
+                className: "sq3-format-btn",
+                disabled: !query.trim(),
+                onClick: saveCurrent,
+                title: "Save this query (label is set in Saved Queries)"
+              }, "Save Query"),
+              h("button", {
+                className: "sq3-format-btn",
+                disabled: loading,
+                onClick: clearQuery
+              }, "Clear"),
+              h("button", {
+                className: "sq3-format-btn",
+                onClick: formatSoql,
+                title: "Format query"
+              }, "Ctrl+/ Format"))
           ),
         ),
     error && h("div", {className: "insp-error"}, error),
@@ -927,6 +901,33 @@ function SoqlTab() {
         ),
         ), // sq3-editor-card
 
+        // Query Tools — slim bar directly under the editor
+        h("div", {className: "sq3-card sq3-tools-bar"},
+          h("div", {className: "sq3-tools-t"},
+            h("span", {className: "sq3-card-ico", "aria-hidden": "true"}, ffIcon(FF_I_SLIDERS)),
+            h("span", {className: "sq3-card-t"}, "Query Tools")),
+          h("label", {className: "sq3-tools-limit"},
+            h("span", null, "Row Limit"),
+            h("input", {
+              type: "number",
+              min: 1,
+              max: 20000,
+              value: limit,
+              onChange: e => setLimit(e.target.value)
+            })
+          ),
+          h("button", {
+            className: "btn btn-primary sq3-run",
+            disabled: loading,
+            onClick: () => run()
+          }, loading ? "Running…" : "▶ Run SOQL",
+            h("span", {className: "sq3-kbd-hint"}, "Ctrl+Enter"))
+        ),
+
+      ), // soql-area-editor
+
+      // ── Below-right: field explorer ──
+      h("div", {className: "soql-main soql-area-fields"},
         // Field Explorer — category pills + field cards with type icons
         h("div", {className: "sq3-card sq3-explorer-card"},
         h("div", {className: "soql-explorer-h"},
@@ -1012,6 +1013,12 @@ function SoqlTab() {
           onClick: () => setFieldsExpanded(v => !v)
         }, fieldsExpanded ? "Show fewer" : `Show all ${fromFields.length} fields`),
 
+      ), // soql-main
+      ), // soql-col-right
+    ), // soql-layout
+
+      // ── Results: full panel width so more columns fit ──
+      h("div", {className: "soql-results-full"},
         result && h("div", {className: "sq3-card sq3-results-card"},
         h("div", {className: "soql-results-h"},
           h("div", {className: "sq3-results-title"},
@@ -1122,7 +1129,6 @@ function SoqlTab() {
           onSave: saveSoqlDetailChanges
         })
       )
-    )
   );
 }
 

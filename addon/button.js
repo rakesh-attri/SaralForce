@@ -731,6 +731,19 @@
         color: #2e844a; background: #eafbea; border-color: #9fe0ad;
       }
       .sfapi-name-chip.sfapi-copied::after { content: none; }
+      .sfapi-name-chip.sfapi-kind-chip {
+        margin-left: 4px; cursor: default; font-weight: 700;
+      }
+      .sfapi-name-chip.sfapi-kind-chip::after { content: none; }
+      .sfapi-name-chip.sfapi-kind-chip:hover { transform: none; }
+      .sfapi-name-chip.sfapi-kind-custom,
+      .sfapi-name-chip.sfapi-kind-custom:hover {
+        color: #fff; background: #7c3aed; border-color: #6d28d9;
+      }
+      .sfapi-name-chip.sfapi-kind-standard,
+      .sfapi-name-chip.sfapi-kind-standard:hover {
+        color: #fff; background: #0f9488; border-color: #0d7f75;
+      }
       .sfapi-toast {
         position: fixed; right: 18px; bottom: 18px; z-index: 2147483647;
         max-width: 400px;
@@ -802,6 +815,22 @@
     } catch (e) { p = Promise.resolve(false); }
     Promise.race([p, new Promise((r) => setTimeout(() => r(false), 400))])
       .then((ok) => { if (!ok) copyTextPlain(api); });
+  }
+
+  // Custom fields end in __c / __pc / __x etc. (also when namespaced); every
+  // other API name is a standard field.
+  function apiFieldKind(api) {
+    return /__[A-Za-z]+$/.test(String(api || "")) ? "Custom" : "Standard";
+  }
+
+  function buildApiKindChip(api) {
+    ensureApiNamesStyle();
+    const kind = apiFieldKind(api);
+    const chip = document.createElement("span");
+    chip.className = "sfapi-name-chip sfapi-kind-chip sfapi-kind-" + kind.toLowerCase();
+    chip.textContent = kind;
+    chip.title = kind + " field";
+    return chip;
   }
 
   function buildApiChip(api) {
@@ -975,7 +1004,10 @@
       if (hasSameChild) continue;
       if (el.nextElementSibling && el.nextElementSibling.classList &&
           el.nextElementSibling.classList.contains("sfapi-name-chip")) continue;
-      el.insertAdjacentElement("afterend", buildApiChip(labelMap.get(text)));
+      const api = labelMap.get(text);
+      const nameChip = buildApiChip(api);
+      el.insertAdjacentElement("afterend", nameChip);
+      nameChip.insertAdjacentElement("afterend", buildApiKindChip(api));
       count++;
     }
     return count;

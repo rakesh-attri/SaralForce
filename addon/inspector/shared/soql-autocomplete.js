@@ -14,10 +14,20 @@ function caretPoint(ta, caret) {
     cw = ctx.measureText("MMMMMMMMMM").width / 10 || cw;
   } catch (e) { /* keep the estimate */ }
   const before = ta.value.slice(0, caret).split("\n");
-  const row = before.length - 1;
-  const col = before[row].replace(/\t/g, "  ").length;
+  const padL = parseFloat(cs.paddingLeft) || 0;
+  // Soft-wrapped textarea: count visual rows, not just newlines.
+  const wraps = cs.whiteSpace === "pre-wrap";
+  const cols = wraps
+    ? Math.max(1, Math.floor((ta.clientWidth - padL - (parseFloat(cs.paddingRight) || 0)) / cw))
+    : Infinity;
+  const lens = before.map(l => l.replace(/\t/g, "  ").length);
+  let row = 0;
+  for (let i = 0; i < lens.length - 1; i++) row += Math.max(1, Math.ceil(lens[i] / cols));
+  const last = lens[lens.length - 1];
+  row += Math.floor(last / cols);
+  const col = last % cols;
   const r = ta.getBoundingClientRect();
-  const left = r.left + (parseFloat(cs.paddingLeft) || 0) + col * cw - ta.scrollLeft;
+  const left = r.left + padL + col * cw - ta.scrollLeft;
   const lineTop = r.top + (parseFloat(cs.paddingTop) || 0) + row * lh - ta.scrollTop;
   return {left, top: lineTop + lh + 2, lineTop};
 }

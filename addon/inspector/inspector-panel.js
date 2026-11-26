@@ -13,6 +13,9 @@ import {LogsTab} from "./tabs/logs.js";
 import {CoverageTab} from "./tabs/coverage.js";
 import {AccessTab} from "./tabs/access.js";
 import {MetadataTab} from "./tabs/metadata.js";
+// OmniStudio tab is built but hidden until its release: re-enable the import,
+// the INSPECTOR_TABS entry and the TAB_ROW2 id together.
+// import {OmniStudioTab} from "./tabs/omnistudio.js";
 import {ApiTab} from "./tabs/api.js";
 import {ReleaseTab} from "./tabs/release.js";
 import {metadataTargetFromUrl} from "./shared/inspector-tab.js";
@@ -34,6 +37,7 @@ export const INSPECTOR_TABS = [
   {id: "coverage", label: "Code Coverage", icon: "</>", component: CoverageTab},
   {id: "access", label: "Access", icon: "🛡️", component: AccessTab},
   {id: "metadata", label: "Metadata", icon: "🧩", component: MetadataTab},
+  // (OmniStudio tab entry: id "omni", component OmniStudioTab, goes here when released.)
   {id: "org", label: "Org Info", icon: "🏢", component: OrgTab},
   {id: "apptabs", label: "App Tab Manager", icon: "📑", component: AppTabManager},
   {id: "release", label: "SandShift", icon: "🚀", component: ReleaseTab}

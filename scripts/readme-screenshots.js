@@ -161,6 +161,15 @@ const SHOTS = {
     await click(page, "Build the handbook", 9000);
     await page.evaluate(() => window.scrollTo(0, 0));
   },
+  "omnistudio-datamappers": async (page) => {
+    // A Data Mapper compared with the same one in UAT.
+    await tab(page, "omni");
+    await wait(page, 2000);
+    await first(page, ".md-row", 3000, "PaymentResponseTransform");
+    await click(page, "Compare with another org", 2500);
+    await click(page, "Same as left", 4000);
+    await show(page, ".omni-detail", 10);
+  },
   "org-info": async (page) => { await tab(page, "org"); await wait(page, 2500); },
   "app-tabs": async (page) => { await tab(page, "apptabs"); await wait(page, 1500); },
   "sandshift-compare": async (page) => { await tab(page, "release"); await page.locator("button", {hasText: /^Compare$/}).last().click(); await wait(page, 7000); },
