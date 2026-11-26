@@ -32,7 +32,7 @@ import {openMetadataInTab, metadataTargetFromUrl, isInspectorTab} from "../share
 const inTab = isInspectorTab();
 import {listCmdtTypes} from "../shared/cmdt-data.js";
 import {currentOrgConn} from "../shared/deploy-api.js";
-import {omniCapability, listOmni, getAllDataMappers} from "../shared/omni-api.js";
+import {omniCapability, listDataMappers, getAllDataMappers} from "../shared/omni-api.js";
 import {searchDataMappers} from "../../core/omni-datamapper.js";
 
 const h = React.createElement;
@@ -409,6 +409,8 @@ function SchemaView({pkg, onTogglePkg}) {
           name: permSetDisplayName(r.Parent), read: r.PermissionsRead, edit: r.PermissionsEdit
         })).sort((a, b) => a.name.localeCompare(b.name))});
       } else {
+        // Salesforce's dependency data only covers custom fields.
+        if (!f.custom) { setPicked({field: f.name, what, rows: null, standard: true}); return; }
         const rows = await whereUsed(objName, f.name);
         setPicked({field: f.name, what, rows});
       }
@@ -474,6 +476,7 @@ function SchemaView({pkg, onTogglePkg}) {
         [["fields", "Fields"], ["er", "Relationships"], ["quality", "Data quality"]].map(([id, label]) => h("button", {
           key: id, className: "sq3-pill" + (view === id ? " active" : ""), onClick: () => setView(id)
         }, label))),
+      view === "er" && h("div", {className: "insp-meta"}, "Who uses a field (Apex, flows, Data Mappers): Fields → a field's “Where used”."),
       view === "er" && h(ErDiagram, {describe, onOpen: open}),
       view === "quality" && h(DataQualityPanel, {describe, onFilter: name => { setFilter(name); setView("fields"); }}),
       view === "fields" && h("div", null,
@@ -495,12 +498,13 @@ function SchemaView({pkg, onTogglePkg}) {
               h("td", {title: f.calculatedFormula || f.inlineHelpText || ""}, fieldDetails(f)),
               h("td", {className: "md-row-actions"},
                 h("button", {className: "field-action-btn", onClick: () => inspectField(f, "access")}, "Access"),
-                f.custom && h("button", {className: "field-action-btn", onClick: () => inspectField(f, "used")}, "Where used"))))))),
+                h("button", {className: "field-action-btn", onClick: () => inspectField(f, "used")}, "Where used"))))))),
         picked && h("div", {className: "md-picked"},
           h("div", {className: "sq3-card-sub"},
             `${picked.what === "access" ? "Field access" : "Where used"} · ${describe.name}.${picked.field}`),
           picked.loading && h("div", {className: "insp-meta"}, "Loading…"),
           picked.error && h("div", {className: "insp-error"}, picked.error),
+          picked.standard && h("div", {className: "insp-meta"}, "Standard field: Salesforce's dependency data covers custom fields only, so Apex, flows and layouts that use it aren't listed here."),
           picked.rows && !picked.rows.length && h("div", {className: "insp-meta"}, picked.what === "access"
             ? "No profile or permission set grants explicit access (required fields are always visible)."
             : "Nothing references this field."),
@@ -529,7 +533,7 @@ function DataMapperUsage({object, field}) {
   const run = async () => {
     setState({busy: "Listing Data Mappers…"});
     try {
-      const rows = await listOmni(org, "OmniDataTransform");
+      const rows = await listDataMappers(org);
       const all = await getAllDataMappers(org, rows, {onStatus: s => setState({busy: s})});
       const hits = searchDataMappers(all, `${object}.${field}`).map(r => ({...r, matches: r.matches.filter(m => /field/.test(m.where))})).filter(r => r.matches.length);
       setState({hits, scanned: all.filter(a => a.mapper).length});

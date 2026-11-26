@@ -362,14 +362,24 @@ function addPath(root, parts, rowIndex) {
 export function ioTree(m) {
   const input = {name: "Input", path: "", children: [], rows: []};
   const output = {name: "Output", path: "", children: [], rows: []};
+  const vars = new Set(extractSteps(m).map(st => st.variable));
+  // An Extract's mapping sources are its steps' records, not input paths.
+  const isExtract = m.type === "Extract" || m.type === "Turbo Extract";
+  // Formula results are made inside the mapper, not read from the input.
+  const made = new Set(m.rows.filter(x => x.kind === "formula").map(x => x.formulaResult));
   for (const r of m.rows) {
     if (r.disabled) continue;
     if (r.kind === "formula") {
       if (r.formulaResult) addPath(output, r.formulaResult.split(":"), r.index);
       continue;
     }
-    if (r.kind === "extract") { if (r.filter && /:/.test(r.filter.value) && !/^["']/.test(r.filter.value)) addPath(input, r.filter.value.split(":"), r.index); continue; }
-    if (r.input) addPath(input, r.input.split(":"), r.index);
+    if (r.kind === "extract") {
+      // A filter value read from the input (not a literal, not an earlier step's record).
+      const v = r.filter ? r.filter.value : "";
+      if (v && !/^["'d-]/.test(v) && !/^(true|false|null)$/i.test(v) && !vars.has(v.split(":")[0])) addPath(input, v.split(":"), r.index);
+      continue;
+    }
+    if (r.input && !isExtract && !made.has(r.input)) addPath(input, r.input.split(":"), r.index);
     if (r.output) addPath(output, m.type === "Load" && r.outputObject && r.outputObject !== "json" ? [r.outputObject, r.output] : r.output.split(":"), r.index);
   }
   const sortTree = n => { n.children.sort((a, b) => a.name.localeCompare(b.name)); n.children.forEach(sortTree); return n; };

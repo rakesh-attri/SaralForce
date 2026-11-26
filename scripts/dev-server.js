@@ -14,6 +14,8 @@ import {accessTables, metadataTables, permissionSetDescribe, applyWhere} from ".
 import {Readable} from "node:stream";
 import {releaseSoap, releaseRest, resetRelease} from "./mock-release.js";
 import {sandboxRest, addSandboxChecklistMock} from "./mock-sandboxes.js";
+import {omniRest} from "./mock-omni.js";
+import {ORG2_SESSION as OMNI_ORG2} from "./mock-release.js";
 import {addOrgGuideMock, orgGuideLlm, addOrgGuideDescribes, addOrgGuideApps, addOrgGuidePeople, askOrgLlm} from "./mock-org-guide.js";
 import {mockGithub, githubState, resetGithub} from "./mock-github.js";
 
@@ -391,6 +393,7 @@ function api(req, res, url) {
   }
   if (/\/tooling\/runTestsAsynchronous\/?$/.test(p) && req.method === "POST") return json(res, 200, TEST_JOB);
   if (p.startsWith("/services/Soap/s/") && req.method === "POST") return mockExecuteAnonymous(req, res);
+  if (omniRest(req, res, url, json, {org2Session: OMNI_ORG2})) return undefined;
   if (sandboxRest(req, res, url, json, {soqlResult})) return undefined;
   if (releaseRest(req, res, url, json)) return undefined;
   if (p.startsWith("/services/Soap/m/") && req.method === "POST") {

@@ -162,11 +162,16 @@ const SHOTS = {
     await page.evaluate(() => window.scrollTo(0, 0));
   },
   "omnistudio-datamappers": async (page) => {
-    // A Data Mapper compared with the same one in UAT.
+    // A Data Mapper compared with the same one in UAT. The tab is unreleased:
+    // turn on its dev preview for this shot only.
+    await page.evaluate(() => globalThis.localStorage.setItem("sfoc_omni_preview", "1"));
+    await page.reload();
+    await page.waitForSelector("#insp-tab-omni", {timeout: 15000});
+    await page.addStyleTag({content: "#fake-record { display: none !important; }"});
     await tab(page, "omni");
     await wait(page, 2000);
-    await first(page, ".md-row", 3000, "PaymentResponseTransform");
-    await click(page, "Compare with another org", 2500);
+    await first(page, ".omni-list-row", 3000, "PaymentResponseTransform");
+    await click(page, "⚖️ Compare", 2500);
     await click(page, "Same as left", 4000);
     await show(page, ".omni-detail", 10);
   },

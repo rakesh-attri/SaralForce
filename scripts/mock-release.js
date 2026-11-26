@@ -5,7 +5,7 @@
 import {writeZip, readZip, base64ToBytes, bytesToBase64, bytesToText} from "../addon/core/zip.js";
 import {parsePackageXml, splitParentFile, pathToComponent, registerTypes, assembleParentFile, TYPE_BY_NAME} from "../addon/core/deploy.js";
 import {permissionSetDescribe} from "./mock-access-metadata.js";
-import {dataMapperFiles} from "./mock-omni.js";
+import {dataMapperFiles, omniProcessFiles} from "./mock-omni.js";
 
 // UAT's profiles and permission sets for the Access compare across orgs:
 // the same System Administrator profile, without Modify / View All Data and
@@ -35,6 +35,7 @@ const DESCRIBE = [
   {xmlName: "ExperienceBundle", directoryName: "experiences", metaFile: false, inFolder: false},
   {xmlName: "OmniScript", directoryName: "omniScripts", suffix: "os", metaFile: false, inFolder: false},
   {xmlName: "OmniDataTransform", directoryName: "omniDataTransforms", suffix: "rpt", metaFile: false, inFolder: false},
+  {xmlName: "OmniIntegrationProcedure", directoryName: "omniIntegrationProcedures", suffix: "oip", metaFile: false, inFolder: false},
   {xmlName: "DecisionTable", directoryName: "decisionTables", suffix: "decisionTable", metaFile: false, inFolder: false},
   {xmlName: "Document", directoryName: "documents", metaFile: true, inFolder: true},
   {xmlName: "FlowDefinition", directoryName: "flowDefinitions", suffix: "flowDefinition", metaFile: false, inFolder: false},
@@ -142,7 +143,9 @@ function makeOrgs() {
       })
     },
     OmniDataTransform: Object.fromEntries(Object.entries(dataMapperFiles("demo")).map(([n, files], i) => [n, comp(i % 2 ? "Priya Nair" : "Shivam Ojha", (i + 1) * day, files)])),
+    OmniIntegrationProcedure: Object.fromEntries(Object.entries(omniProcessFiles().OmniIntegrationProcedure).map(([n, files]) => [n, comp("Shivam Ojha", 2 * day, files)])),
     OmniScript: {
+      Payment_Student_English_1: comp("Shivam Ojha", 2 * day, omniProcessFiles().OmniScript.Payment_Student_English_1),
       Onboarding_English_1: comp("Shivam Ojha", 1 * day, {"omniScripts/Onboarding_English_1.os": settingsXml("OmniScript", "<name>Onboarding</name>\n    <isActive>true</isActive>\n    <versionNumber>1</versionNumber>")})
     },
     NamedCredential: {
@@ -284,7 +287,7 @@ function listRows(org, type) {
 
 const RELEASE_TYPES = new Set(["ApexClass", "ApexTrigger", "LightningComponentBundle", "Flow", "CustomObject", "CustomField", "ValidationRule", "Layout",
   "NamedCredential", "RemoteSiteSetting", "ExternalDataSource", "WorkflowRule", "WorkflowAlert", "WorkflowFieldUpdate", "WorkflowOutboundMessage", "WorkflowTask",
-  "ExperienceBundle", "OmniScript", "OmniDataTransform", "DecisionTable", "Settings", "Profile", "MatchingRule", "DuplicateRule", "SharingRules"]);
+  "ExperienceBundle", "OmniScript", "OmniDataTransform", "OmniIntegrationProcedure", "DecisionTable", "Settings", "Profile", "MatchingRule", "DuplicateRule", "SharingRules"]);
 
 function retrieveZip(org, members) {
   const files = new Map();

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+docs/screenshots/
+.claude/worktrees/
+package-lock.json
+*.png
+*.pem
+*.crx
+addon/react.js
+addon/react-dom.js

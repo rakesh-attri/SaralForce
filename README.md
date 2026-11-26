@@ -16,7 +16,7 @@ unfamiliar org with the Org Handbook; and move changes between orgs with SandShi
 release center, with rollback. AI helpers are optional: every core tool works with just your
 Salesforce login.
 
-<img src="docs/screenshots/inspector-tabs.png" alt="SaralForce side panel with the two-row tool bar: Records, SOQL, Run Apex, Export, Import, API Explorer, Logs, Users and Code Coverage on top; Access, Metadata, Org Info, App Tab Manager and SandShift below" width="720">
+<img src="docs/screenshots/inspector-tabs.png" alt="SaralForce side panel with the two-row tool bar: Records, SOQL, Run Apex, Export, Import, API Explorer, Logs, Users and Code Coverage on top; Access, Metadata, OmniStudio, Org Info, App Tab Manager and SandShift below" width="720">
 
 ## What's inside
 
@@ -35,6 +35,7 @@ Salesforce login.
 | [Users](#users) | Find, inspect and change users, and answer "why can this user see it?" with Access Check. |
 | [Access](#access) | Compare profiles, users and roles across orgs, sharing settings, risky access and approvals. |
 | [Metadata](#metadata) | Read, explain, create and deploy Apex, LWC, Aura, flows, rules and custom metadata, plus the Org Handbook. |
+| [OmniStudio](#omnistudio) | Data Mappers side by side: mappings, formulas, checks, search, and compare across orgs. |
 | [Org Info](#org-info) | Limits, audit trail, jobs, logins and an AI hygiene audit. |
 | [App Tab Manager](#app-tab-manager) | Put tabs into Lightning apps and control who can see them. |
 | [SandShift](#sandshift-release-center) | Compare orgs, package, validate, deploy, roll back, check impact, use GitHub, and manage sandboxes. |
@@ -380,6 +381,30 @@ Pick a kind from the chips at the top (each shows a count); **＋ New …** crea
 Details → [docs/FEATURES.md#13-metadata](docs/FEATURES.md#13-metadata) ·
 [Org Handbook](docs/FEATURES.md#1313-org-handbook--)
 
+### OmniStudio
+
+A tab for **standard OmniStudio**, read-only (nothing runs or changes). *Not released yet: hidden in the
+extension until it ships.*
+
+- **All Data Mappers**, packaged ones included, in a table with type, description, version, active and source;
+  type chips with counts, filters and sorting.
+- **Each mapper**: source → target side by side, Extract steps and filters, Load objects and upsert keys,
+  formulas in order, an input / output tree, settings and raw metadata, with honest order labels.
+- **Sample JSON**: paste an input to see which configured paths are in it, and which expected outputs have
+  no mapping (all in your browser).
+- **Used by**: the Integration Procedures and OmniScripts that call the mapper, before you change it.
+- **Checks**: the same target mapped twice, rows with no source, an Extract that could be Turbo, a Load that
+  always creates.
+- **Compare** with another org or another version: **＋ Same as left**, rows matched by global key, changed /
+  only left / only right / order differs, a plain summary and CSV. SandShift Compare shows the same changes.
+- **Search every Data Mapper** for a field (`Account.Phone`), a path or a formula word, also from
+  Metadata → Schema → Fields → Where used (now on standard fields too).
+- Integration Procedures, OmniScripts and FlexCards: counts now, explorers next.
+
+<img src="docs/screenshots/omnistudio-datamappers.png" alt="OmniStudio tab: a Data Mapper compared with the same one in UAT, showing a changed formula, a changed default and a row only in one org" width="720">
+
+Details → [docs/FEATURES.md#14-omnistudio-](docs/FEATURES.md#14-omnistudio-)
+
 ### Org Info
 
 - 👁 Organization details, storage and API limits as bars, permission set counts.
@@ -388,7 +413,7 @@ Details → [docs/FEATURES.md#13-metadata](docs/FEATURES.md#13-metadata) ·
 
 <img src="docs/screenshots/org-info.png" alt="Org Info with organization details and org limits as bars" width="720">
 
-Details → [docs/FEATURES.md#14-org-info-](docs/FEATURES.md#14-org-info-)
+Details → [docs/FEATURES.md#15-org-info-](docs/FEATURES.md#15-org-info-)
 
 ### App Tab Manager
 
@@ -399,7 +424,7 @@ Details → [docs/FEATURES.md#14-org-info-](docs/FEATURES.md#14-org-info-)
 
 <img src="docs/screenshots/app-tabs.png" alt="App Tab Manager with an app's tabs and tab visibility controls" width="720">
 
-Details → [docs/FEATURES.md#15-app-tab-manager-%EF%B8%8F](docs/FEATURES.md#15-app-tab-manager-%EF%B8%8F)
+Details → [docs/FEATURES.md#16-app-tab-manager-%EF%B8%8F](docs/FEATURES.md#16-app-tab-manager-%EF%B8%8F)
 
 ### SandShift (release center)
 
@@ -471,8 +496,8 @@ Move changes between any two orgs you're logged into in this browser, either way
 
 <img src="docs/screenshots/sandbox-studio.png" alt="Sandbox Studio listing sandboxes with type, status, last refresh and age" width="720">
 
-Details → [docs/FEATURES.md#16-sandshift-release-center-%EF%B8%8F-](docs/FEATURES.md#16-sandshift-release-center-%EF%B8%8F-) ·
-[Sandbox Studio](docs/FEATURES.md#161-sandbox-studio-%EF%B8%8F-%EF%B8%8F)
+Details → [docs/FEATURES.md#17-sandshift-release-center-%EF%B8%8F-](docs/FEATURES.md#17-sandshift-release-center-%EF%B8%8F-) ·
+[Sandbox Studio](docs/FEATURES.md#171-sandbox-studio-%EF%B8%8F-%EF%B8%8F)
 
 ### Settings & AI providers
 
@@ -490,7 +515,7 @@ Details → [docs/FEATURES.md#16-sandshift-release-center-%EF%B8%8F-](docs/FEATU
 
 <img src="docs/screenshots/ai-usage.png" alt="AI usage list with each call's tokens, input and output" width="720">
 
-Details → [docs/FEATURES.md#17-settings--ai-providers](docs/FEATURES.md#17-settings--ai-providers)
+Details → [docs/FEATURES.md#18-settings--ai-providers](docs/FEATURES.md#18-settings--ai-providers)
 
 ### Safety, privacy and limits
 
@@ -505,8 +530,8 @@ Details → [docs/FEATURES.md#17-settings--ai-providers](docs/FEATURES.md#17-set
   triggers can't be created directly in production (Salesforce rule).
 - **Quick "can I…?" answers**: a question-by-question list of what SaralForce can do and where.
 
-Details → [docs/FEATURES.md#18-safety-privacy-and-limits](docs/FEATURES.md#18-safety-privacy-and-limits) ·
-[Quick "can I…?" answers](docs/FEATURES.md#19-quick-can-i-answers)
+Details → [docs/FEATURES.md#19-safety-privacy-and-limits](docs/FEATURES.md#19-safety-privacy-and-limits) ·
+[Quick "can I…?" answers](docs/FEATURES.md#20-quick-can-i-answers)
 
 ## Installation
 
@@ -617,6 +642,11 @@ Picklists can also use an org **global value set**, or depend on a **controlling
 **history tracking** and **help text**.
 
 ## What's New
+
+### Next release
+- **OmniStudio tab** (not released yet) — Data Mapper Explorer for standard OmniStudio: every mapper including
+  packaged ones, mappings side by side, input / output tree, sample JSON check, Used by, checks, compare with
+  another org or version; search every Data Mapper for a field, also from Schema → Where used (now on every field)
 
 ### v2.4.0
 - **Sandbox Studio** (SandShift) — create, clone, refresh, activate or discard and delete sandboxes from

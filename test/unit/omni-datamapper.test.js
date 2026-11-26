@@ -125,7 +125,8 @@ test("records give the same model as the metadata file", async () => {
 test("input/output tree from configured paths", async () => {
   const {ioTree} = await import("../../addon/core/omni-datamapper.js");
   const t = ioTree(P("GetStudentInvoices_2"));
-  assert.deepEqual(t.input.children.map(n => n.name), ["Account", "Invoice"]);
+  assert.deepEqual(t.input.children.map(n => n.name), ["AccountId"]);
+  assert.ok(!ioTree(P("PaymentResponseTransform_1")).input.children.some(n => n.name === "statusCode"));
   const invoices = t.output.children.find(n => n.name === "Invoices");
   assert.deepEqual(invoices.children.map(n => n.name), ["AmountDue", "InvoiceNumber", "Status"]);
   assert.equal(invoices.children[0].path, "Invoices:AmountDue");

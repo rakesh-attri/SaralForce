@@ -145,3 +145,31 @@ export function omniProcessFiles() {
     OmniScript: {Payment_Student_English_1: {"omniScripts/Payment_Student_English_1.os": os}}
   };
 }
+
+// REST for the two query objects, per org (UAT is told apart by its session).
+export function omniRest(req, res, url, json, {org2Session}) {
+  const isOrg2 = String(req.headers.authorization || "").includes(org2Session);
+  const data = () => dataMapperRecords(isOrg2 ? "uat" : "demo");
+  const describe = /\/sobjects\/(OmniDataTransform|OmniDataTransformItem)\/describe\/?$/.exec(url.pathname);
+  if (describe) {
+    const {header, items} = data();
+    const sample = describe[1] === "OmniDataTransform" ? header : items;
+    const names = new Set(sample.flatMap(r => Object.keys(r)).filter(k => k !== "attributes" && k !== "LastModifiedBy" && !k.startsWith("_")));
+    const fields = [...names].map(n => ({name: n, type: n === "OmniDataTransformationId" ? "reference" : "string",
+      referenceTo: n === "OmniDataTransformationId" ? ["OmniDataTransform"] : []}));
+    fields.push({name: "LastModifiedById", type: "reference", referenceTo: ["User"], relationshipName: "LastModifiedBy"});
+    json(res, 200, {name: describe[1], label: describe[1], queryable: true, fields});
+    return true;
+  }
+  const q = url.searchParams.get("q") || "";
+  const from = /\bfrom\s+(OmniDataTransformItem|OmniDataTransform)\b/i.exec(q);
+  if (!/\/(query|queryAll)\/?$/.test(url.pathname) || !from) return false;
+  const {header, items} = data();
+  let rows = /item$/i.test(from[1]) ? items : header;
+  const eq = /WHERE\s+(\w+)\s*=\s*'([^']*)'/i.exec(q);
+  if (eq) rows = rows.filter(r => String(r[eq[1]]) === eq[2]);
+  const inList = /WHERE\s+(\w+)\s+IN\s*\(([^)]*)\)/i.exec(q);
+  if (inList) { const vals = inList[2].split(",").map(s => s.trim().replace(/^'|'$/g, "")); rows = rows.filter(r => vals.includes(String(r[inList[1]]))); }
+  json(res, 200, {totalSize: rows.length, done: true, records: rows.map(r => Object.fromEntries(Object.entries(r).filter(([k]) => !k.startsWith("_"))))});
+  return true;
+}
