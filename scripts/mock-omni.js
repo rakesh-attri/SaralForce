@@ -147,8 +147,48 @@ export function omniProcessFiles() {
 }
 
 // REST for the two query objects, per org (UAT is told apart by its session).
+// A package that keeps its own Data Mappers in vlocity_ps__DRBundle__c (the
+// demo org only): the OmniDataTransform query doesn't return these.
+export const PACKAGE_BUNDLES = ["PSSExpCloudGetUserType", "PSSExpCloudGetPersonAccount", "PSSExpCloudGetComplaintName", "PSSDRGetCaseDetails",
+  "EDUStuSuccessGetCarePlans", "EDUStuSuccessGetCarePlansByFilter", "EDUSchedulerGetWorkType", "MentoringGetProviderOfferings"]
+  .map((Name, i) => ({Id: "a0Z" + String(i + 1).padStart(12, "0") + "AAA", Name, vlocity_ps__Type__c: i === 3 ? "Extract (JSON)" : "Turbo Extract",
+    vlocity_ps__Description__c: i % 3 ? "Gets " + Name.replace(/^[A-Z]+(Cloud)?Get/, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase() : "",
+    vlocity_ps__IsActive__c: true, LastModifiedDate: "2026-11-20T10:00:00.000Z"}));
+
+// A Data Mapper view like the one a customer org showed (OmniDataMapperView):
+// no Name field (DeveloperName instead), no LastModifiedDate, and ORDER BY
+// refused, so a reader has to use the fields its describe lists.
+const VIEW_FIELDS = ["Id", "DeveloperName", "MasterLabel", "Type", "Description", "IsActive", "VersionNumber"];
+const VIEW_ROWS = PACKAGE_BUNDLES.map(b => ({Id: b.Id.replace(/^a0Z/, "0jX"), DeveloperName: b.Name, MasterLabel: b.Name,
+  Type: b.vlocity_ps__Type__c.replace(/ \(JSON\)$/, ""), Description: b.vlocity_ps__Description__c, IsActive: true, VersionNumber: 1}));
+
 export function omniRest(req, res, url, json, {org2Session}) {
   const isOrg2 = String(req.headers.authorization || "").includes(org2Session);
+  if (!isOrg2 && /\/sobjects\/OmniDataMapperView\/describe\/?$/.test(url.pathname)) {
+    json(res, 200, {name: "OmniDataMapperView", label: "Data Mapper", queryable: true,
+      fields: VIEW_FIELDS.map(name => ({name, type: name === "IsActive" ? "boolean" : "string", nameField: name === "DeveloperName"}))});
+    return true;
+  }
+  const vq = url.searchParams.get("q") || "";
+  if (/\/(query|queryAll)\/?$/.test(url.pathname) && /\bfrom\s+OmniDataMapperView\b/i.test(vq)) {
+    const bad = ((/^select\s+(.*?)\s+from/i.exec(vq) || [])[1] || "").split(",").map(x => x.trim()).find(x => !VIEW_FIELDS.includes(x));
+    if (bad || /order\s+by/i.test(vq)) {
+      json(res, 400, [{errorCode: "INVALID_FIELD", message: bad ? `No such column '${bad}' on entity 'OmniDataMapperView'.` : "ORDER BY is not supported on OmniDataMapperView."}]);
+      return true;
+    }
+    json(res, 200, {totalSize: isOrg2 ? 0 : VIEW_ROWS.length, done: true, records: isOrg2 ? [] : VIEW_ROWS});
+    return true;
+  }
+  if (!isOrg2 && /\/sobjects\/vlocity_ps__DRBundle__c\/describe\/?$/.test(url.pathname)) {
+    json(res, 200, {name: "vlocity_ps__DRBundle__c", label: "DataRaptor Interface", queryable: true,
+      fields: ["Id", "Name", "vlocity_ps__Type__c", "vlocity_ps__Description__c", "vlocity_ps__IsActive__c", "LastModifiedDate"].map(name => ({name, type: "string"}))});
+    return true;
+  }
+  if (/\/(query|queryAll)\/?$/.test(url.pathname) && /\bfrom\s+vlocity_ps__DRBundle__c\b/i.test(url.searchParams.get("q") || "")) {
+    const rows = isOrg2 ? [] : PACKAGE_BUNDLES;
+    json(res, 200, {totalSize: rows.length, done: true, records: rows});
+    return true;
+  }
   const data = () => dataMapperRecords(isOrg2 ? "uat" : "demo");
   const describe = /\/sobjects\/(OmniDataTransform|OmniDataTransformItem)\/describe\/?$/.exec(url.pathname);
   if (describe) {

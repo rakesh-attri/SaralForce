@@ -166,3 +166,18 @@ test("CSV rows keep the configured order and global keys", () => {
   assert.equal(rows[0].Target, "Payment__c.Transaction_Id__c");
   assert.equal(rows[0]["Upsert key"], "yes");
 });
+
+test("Data Mappers from several sources merge by name; package type names are understood", async () => {
+  const {mergeMappers, sourcesNote, mapperType} = await import("../../addon/core/omni-datamapper.js");
+  const {PACKAGE_BUNDLES} = await import("../../scripts/mock-omni.js");
+  const base = [{name: "GetInvoices", version: 2}, {name: "GetInvoices", version: 1}, {name: "PaymentResponseTransform", version: 1}];
+  const extra = [{name: "getinvoices"}, {name: "PSSExpCloudGetUserType", storedIn: "vlocity_ps__DRBundle__c"}, {name: "PSSExpCloudGetUserType"}, {name: ""}];
+  const all = mergeMappers(base, extra);
+  assert.deepEqual(all.map(r => `${r.name}${r.version ? " v" + r.version : ""}`), ["GetInvoices v2", "GetInvoices v1", "PaymentResponseTransform v1", "PSSExpCloudGetUserType"]);
+  assert.equal(all.find(r => r.name === "PSSExpCloudGetUserType").storedIn, "vlocity_ps__DRBundle__c");
+  assert.equal(sourcesNote([{source: "OmniDataTransform records", n: 5}, {source: "Tooling API", n: null}]), "Found in: OmniDataTransform records 5 · Tooling API (not available)");
+  assert.equal(mapperType("Extract (JSON)"), "Extract");
+  assert.equal(mapperType("Load (Object)"), "Load");
+  assert.equal(mapperType("Turbo Extract"), "Turbo Extract");
+  assert.equal(PACKAGE_BUNDLES.filter(b => mapperType(b.vlocity_ps__Type__c) === "Turbo Extract").length, 7);
+});

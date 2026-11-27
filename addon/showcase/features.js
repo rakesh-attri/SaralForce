@@ -196,18 +196,6 @@ export const FEATURES = [
     steps: [{t: "Open the Metadata tab.", at: "#insp-tab-metadata"},
       {t: "Switch to Custom Metadata.", at: "Custom Metadata"},
       {t: "Pick a type and edit its records.", at: "✎ Edit records"}]},
-  {id: "omni", shot: "omnistudio", chapter: "org", tab: "omni", personas: ["dev", "admin", "ba"],
-    title: "OmniStudio Data Mappers", promise: "Every Data Mapper with type, version and source; search inside all of them at once.",
-    keywords: "omnistudio data mapper dataraptor extract transform load integration procedure omniscript",
-    steps: [{t: "Open the OmniStudio tab.", at: "#insp-tab-omni"},
-      {t: "Search every Data Mapper for a field, JSON path or formula word.", at: "input[placeholder^='Search every Data Mapper']"},
-      {t: "Filter by type, then open one for its mappings, formulas and Used by.", at: "All types"}]},
-  {id: "omni-compare", shot: "omnistudio-datamappers", chapter: "org", tab: "omni", personas: ["dev", "release"],
-    title: "Compare a Data Mapper across orgs", promise: "The same Data Mapper in two orgs side by side, with every difference marked.",
-    keywords: "omnistudio data mapper compare orgs sandbox production difference",
-    steps: [{t: "Open a Data Mapper in the OmniStudio tab.", at: ".omni-detail"},
-      {t: "Compare it with the same one in another org.", at: "Compare"},
-      {t: "Differences in mappings, formulas and settings are marked.", at: "Same as left"}]},
   {id: "org-info", shot: "org-info", chapter: "org", tab: "org", personas: ["admin", "release"],
     title: "Org Info & limits", promise: "Edition, storage, API calls and every limit, at a glance.",
     keywords: "org limits storage api calls edition instance release health",
@@ -290,6 +278,22 @@ export const FEATURES = [
     steps: [{t: "Open any Salesforce page you're logged in to.", at: "#sf-record"},
       {t: "Click the SaralForce button, or press Ctrl+Shift+S.", at: "#sf-launch"},
       {t: "The panel opens beside the page; ⤢ opens it in its own tab.", at: "#sf-panel"}]}
+];
+
+// Built but not released yet (the OmniStudio tab is hidden): kept for when it ships.
+export const UNRELEASED_FEATURES = [
+  {id: "omni", shot: "omnistudio", chapter: "org", tab: "omni", personas: ["dev", "admin", "ba"],
+    title: "OmniStudio Data Mappers", promise: "Every Data Mapper with type, version and source; search inside all of them at once.",
+    keywords: "omnistudio data mapper dataraptor extract transform load integration procedure omniscript",
+    steps: [{t: "Open the OmniStudio tab.", at: "#insp-tab-omni"},
+      {t: "Search every Data Mapper for a field, JSON path or formula word.", at: "input[placeholder^='Search every Data Mapper']"},
+      {t: "Filter by type, then open one for its mappings, formulas and Used by.", at: "All types"}]},
+  {id: "omni-compare", shot: "omnistudio-datamappers", chapter: "org", tab: "omni", personas: ["dev", "release"],
+    title: "Compare a Data Mapper across orgs", promise: "The same Data Mapper in two orgs side by side, with every difference marked.",
+    keywords: "omnistudio data mapper compare orgs sandbox production difference",
+    steps: [{t: "Open a Data Mapper in the OmniStudio tab.", at: ".omni-detail"},
+      {t: "Compare it with the same one in another org.", at: "Compare"},
+      {t: "Differences in mappings, formulas and settings are marked.", at: "Same as left"}]}
 ];
 
 // "I want to…" search: every word of the query must appear in the feature's

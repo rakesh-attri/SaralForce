@@ -14721,3 +14721,34 @@ html.dark .aib-table th, html.dark .aib-table td, [data-theme="dark"] .aib-table
 .aib-fix:disabled { opacity: .5; cursor: default; }
 html.dark .aib-fix, [data-theme="dark"] .aib-fix { background: #3b2416; border-color: #8a4a1f; color: #ffc49b; }
 html.dark .aib-fix:hover:not(:disabled), [data-theme="dark"] .aib-fix:hover:not(:disabled) { background: #4a2c19; }
+
+/* AI Builder canvas: the same mascot background as the Object Builder chat. */
+.aib-body {
+  background:
+    url("mascot-watermark.webp") center center / 340px auto no-repeat,
+    radial-gradient(760px 340px at 6% -4%, rgba(59, 130, 246, 0.13), transparent 65%),
+    radial-gradient(700px 360px at 97% 4%, rgba(139, 92, 246, 0.13), transparent 62%),
+    radial-gradient(820px 400px at 50% 108%, rgba(14, 165, 233, 0.10), transparent 65%),
+    linear-gradient(160deg, #edf4ff 0%, #f2f1fc 40%, #f7f9fc 75%, #f8fafc 100%);
+  background-repeat: no-repeat, repeat, repeat, repeat, repeat;
+  background-position: center center, 0 0, 0 0, 0 0, 0 0;
+  background-size: 340px auto, auto, auto, auto, auto;
+}
+html.dark .aib-body, html[data-theme="dark"] .aib-body {
+  background:
+    url("mascot-bg-dark.webp") center center / cover no-repeat,
+    url("mascot-watermark.webp") center center / 340px auto no-repeat,
+    radial-gradient(760px 340px at 6% -4%, rgba(56, 189, 248, 0.22), transparent 65%),
+    radial-gradient(700px 360px at 97% 4%, rgba(167, 139, 250, 0.20), transparent 62%),
+    radial-gradient(820px 400px at 50% 108%, rgba(14, 165, 233, 0.16), transparent 65%),
+    linear-gradient(160deg, #0B0F19 0%, #0d1526 45%, #101a30 75%, #0B0F19 100%);
+  background-repeat: no-repeat, no-repeat, repeat, repeat, repeat, repeat;
+  background-position: center center, center center, 0 0, 0 0, 0 0, 0 0;
+  background-size: cover, 340px auto, auto, auto, auto, auto;
+}
+/* Start-screen text sits on the picture in dark theme: keep it legible. */
+html.dark .aib-start > .aib-title, html.dark .aib-start > .aib-meta, html.dark .aib-ex-area,
+html[data-theme="dark"] .aib-start > .aib-title, html[data-theme="dark"] .aib-start > .aib-meta, html[data-theme="dark"] .aib-ex-area {
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+.aib-canbuild { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }

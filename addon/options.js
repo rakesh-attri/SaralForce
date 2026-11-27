@@ -374,7 +374,7 @@ class OptionsApp extends React.Component {
             h("h2", {id: "opt-note-h"}, "AI is optional — SaralForce works fully without it"),
             h("p", null,
               "Every core tool is ready the moment you open a Salesforce page: Records, SOQL, Run Apex, Export, Import, " +
-              "API Explorer, Logs, Users, Access, Metadata, OmniStudio, Org Info, App Tab Manager and Code Coverage. They use only your " +
+              "API Explorer, Logs, Users, Access, Metadata, Org Info, App Tab Manager and Code Coverage. They use only your " +
               "Salesforce login — no API key, no extra cost, and nothing is sent anywhere else."),
             h("p", null,
               "AI simply adds helpers on top, marked with ✨: design a custom object from one sentence, write or fix SOQL, " +
@@ -588,7 +588,7 @@ class OptionsApp extends React.Component {
               h("p", null, "A free Salesforce inspector and admin toolkit."))),
           h("div", {className: "opt-chips"},
             ["Records", "SOQL", "Run Apex", "Export & Import", "API Explorer", "Debug logs", "Users & Access",
-              "Metadata", "OmniStudio", "Org Info", "App tabs", "Code coverage", "✨ AI Object Builder"].map(t =>
+              "Metadata", "Org Info", "App tabs", "Code coverage", "✨ AI Object Builder"].map(t =>
               h("span", {key: t, className: "opt-chip" + (t.startsWith("✨") ? " ai" : "")}, t))),
           h("p", null,
             "Privacy: org data travels only between your browser and Salesforce. When you use an ✨ feature, what that " +

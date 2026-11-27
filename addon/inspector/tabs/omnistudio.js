@@ -177,12 +177,18 @@ const DETAIL_TABS = [["overview", "Overview"], ["mappings", "Mappings"], ["formu
 function MapperDetail({org, orgs, row, rows, inPkg, onTogglePkg}) {
   const [data, setData] = React.useState(null);
   const [error, setError] = React.useState("");
+  const [openUrl, setOpenUrl] = React.useState("");
   const [tab, setTab] = useFfSession("omni", "dmTab", "overview");
   const [comparing, setComparing] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
-  const load = fresh => { setError(""); getDataMapper(org, row, {fresh}).then(setData, e => setError(e.message)); };
+  const load = fresh => { setError(""); setOpenUrl(""); getDataMapper(org, row, {fresh}).then(setData, e => { setError(e.message); setOpenUrl(e.openUrl || ""); }); };
   React.useEffect(() => { setData(null); load(false); }, [row.fullName]);
-  if (error) return h("div", {className: "org-card"}, h("div", {className: "insp-error"}, `Couldn't read ${row.fullName}: ${error}`), h("button", {className: "btn btn-secondary btn-sm", onClick: () => load(true)}, "Try again"));
+  if (error) {
+    return h("div", {className: "org-card"}, h("div", {className: "insp-error"}, `Couldn't read ${row.fullName}: ${error}`),
+      h("div", {className: "omni-actions"},
+        openUrl && h("a", {className: "btn btn-primary btn-sm", href: openUrl, target: "_blank", rel: "noopener noreferrer"}, "Open in Salesforce ↗"),
+        h("button", {className: "btn btn-secondary btn-sm", onClick: () => load(true)}, "Try again")));
+  }
   if (!data) return h("div", {className: "org-card"}, h("div", {className: "insp-status-info"}, `Reading ${row.fullName}…`));
   const m = data.mapper;
   const checks = healthChecks(m);

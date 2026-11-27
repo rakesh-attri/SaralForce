@@ -37,11 +37,19 @@ export const INSPECTOR_TABS = [
   {id: "coverage", label: "Code Coverage", icon: "</>", component: CoverageTab},
   {id: "access", label: "Access", icon: "🛡️", component: AccessTab},
   {id: "metadata", label: "Metadata", icon: "🧩", component: MetadataTab},
-  {id: "omni", label: "OmniStudio", icon: "🔀", component: OmniStudioTab},
+  // (OmniStudio tab entry: id "omni", component OmniStudioTab, goes here when released.)
   {id: "org", label: "Org Info", icon: "🏢", component: OrgTab},
   {id: "apptabs", label: "App Tab Manager", icon: "📑", component: AppTabManager},
   {id: "release", label: "SandShift", icon: "🚀", component: ReleaseTab}
 ];
+
+// Dev preview of the unreleased OmniStudio tab, off for everyone else:
+// localStorage.setItem("sfoc_omni_preview", "1") in the panel, then reopen it.
+try {
+  if (globalThis.localStorage && globalThis.localStorage.getItem("sfoc_omni_preview") === "1") {
+    INSPECTOR_TABS.splice(INSPECTOR_TABS.findIndex(t => t.id === "metadata") + 1, 0, {id: "omni", label: "OmniStudio", icon: "🔀", component: OmniStudioTab});
+  }
+} catch (e) { /* storage blocked: tab stays hidden */ }
 
 // Second row of the tab bar: admin tools. Code Coverage sits on the first
 // row, after Users.

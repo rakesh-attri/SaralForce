@@ -132,7 +132,8 @@ sales reps showing their recently closed opportunities".
 
 - It says what it understood, then asks **a few questions** with quick answers (or **Use your best guess**).
 - **Reports** (type, columns, filters, grouping, chart, folder), **report folders and sharing**,
-  **dashboards** from reports, and **list views**: previewed first (a report runs once without saving),
+  **dashboards** from reports, **list views**, **records** of any object (lookups by name), **permission sets**
+  (object and field access, assigned to users) and **public groups / queues**: previewed first (a report runs once without saving),
   created after you confirm, then **Open ↗** or **Undo**.
 - Several things in one request become steps you can create or skip one by one.
 - Custom objects, validation rules, Apex, triggers, Lightning components and SOQL go to the builder that
@@ -406,7 +407,8 @@ Details → [docs/FEATURES.md#13-metadata](docs/FEATURES.md#13-metadata) ·
 
 ### OmniStudio
 
-A tab for **standard OmniStudio**, read-only (nothing runs or changes), next to Metadata.
+A tab for **standard OmniStudio**, read-only (nothing runs or changes), next to Metadata. *Not released yet: hidden in the
+extension until it ships.*
 
 - **All Data Mappers**, packaged ones included, in a table with type, description, version, active and source;
   type chips with counts, filters and sorting.
@@ -676,12 +678,21 @@ Picklists can also use an org **global value set**, or depend on a **controlling
 
 ## What's New
 
+### v2.4.3
+- **AI Builder builds more** — records of any object ("create a new account with name Saralforce", lookups by name),
+  permission sets with object and field access and assignments, and public groups or queues; when nothing matches it
+  suggests requests to try. People are matched in your browser, never sent to the AI
+- **AI Builder background** — the same mascot background as the Object Builder chat
+- **Sandbox Studio** — login URLs always use the org's My Domain (the URL style switch is gone)
+- **Smaller download** — Explore features pictures at 800 px WebP and the dark background as WebP (2.8 → 2.1 MB)
+
 ### v2.4.2
-- **AI Builder** (Builder → ✨ AI Builder) — describe a report, report folder, dashboard or list view in plain
+- **AI Builder** (Builder → ✨ AI Builder) — describe a report, report folder, dashboard, list view, record
+  ("create a new account with name Saralforce"), permission set (with assignments) or public group / queue in plain
   words; it asks a few questions, previews it (a report runs once without saving) and builds it after you
   confirm, with Open and Undo. The conversation is kept when you switch tabs or reload the page, and a small
   **Fix it** button next to each problem fixes it (directly when the fix is clear, otherwise with the AI)
-- **OmniStudio tab** — Data Mapper Explorer for standard OmniStudio: every mapper including packaged ones,
+- **OmniStudio tab** (not released yet, hidden) — Data Mapper Explorer for standard OmniStudio: every mapper including packaged ones,
   mappings side by side, input / output tree, sample JSON check, Used by, checks, compare with another org or
   version; search every Data Mapper for a field, also from Schema → Where used (now on every field)
 - **AI usage & cost** (Settings) — tokens and estimated cost by day, feature and model, tips to spend less,

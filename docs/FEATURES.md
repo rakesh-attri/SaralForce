@@ -83,9 +83,11 @@ A tab next to the Object Builder (**Builder** → **✨ AI Builder**). Describe 
 |---|---|
 | Understand | It names what it understood ("A report"); several things in one request become steps you create or skip one by one. |
 | Questions | At most a few at a time, with quick answers and **Use your best guess** (anything skipped uses it). |
-| Kinds | **Report** (type, format, columns, filters, scope, date range, grouping, chart, folder), **report folder & sharing**, **dashboard** from reports, **list view**. Custom object, validation rule, Apex, trigger, LWC and SOQL requests open the builder that already does them, with the request filled in. |
+| Kinds | **Report** (type, format, columns, filters, scope, date range, grouping, chart, folder), **report folder & sharing**, **dashboard** from reports, **list view**, **record** (one to 10 records of any object: "create a new account with name Saralforce"; lookups named by the related record's name), **permission set** (object and field access, assigned to users; Salesforce's access rules checked first), **public group or queue** (members, nested groups, the objects a queue holds). Custom object, validation rule, Apex, trigger, LWC and SOQL requests open the builder that already does them, with the request filled in. |
 | Preview | A plain summary, **Edit** and **Change with AI**; a report runs once without saving and shows its first rows. Record data from previews never goes to the AI. |
-| Create | Only after you confirm; then **Open ↗**, **Undo** (while the panel is open) and **Build something related**. Recent builds are listed on the start screen. |
+| People | Users named in a request ("assign it to Priya") are matched in your browser by name, username, alias or email; the user list is never sent to the AI. |
+| Nothing matched | It says which parts it can't build yet and offers example requests to try with one click. |
+| Create | Only after you confirm; all or nothing (a step that fails removes what it already made); then **Open ↗**, **Undo** (while the panel is open) and **Build something related**. Recent builds are listed on the start screen. |
 
 ## 3. Records
 
@@ -500,7 +502,9 @@ For someone who just joined: what the business does, how its records move throug
 
 ## 14. OmniStudio 👁
 
-A tab of its own (next to Metadata) for **standard OmniStudio** (the Salesforce-native runtime). Read-only: it never runs or changes a component. The Vlocity managed package isn't read yet.
+A tab of its own (next to Metadata) for **standard OmniStudio** (the Salesforce-native runtime). Read-only: it never runs or changes a component. **Not released yet:** the tab is hidden; developers can turn it on with `localStorage.setItem("sfoc_omni_preview", "1")` in the panel, then reopen it.
+
+The Data Mapper list is gathered from every place a mapper can be kept: OmniDataTransform records, the same object through the Tooling API, a package's own Data Mapper object (for example the managed package's DRBundle__c, where Industries content such as Public Sector or Education Cloud mappers can live) and the Metadata API. Rows merge by name, and **Found in:** under the title shows how many each place gave. A mapper kept only in a package's own object is listed with its type and description; its mappings open for standard OmniStudio Data Mappers only.
 
 | You can | Details |
 |---|---|

@@ -61,8 +61,12 @@ function FixIt({onFix, busy}) {
   return h("button", {type: "button", className: "aib-fix", disabled: busy, onClick: onFix, title: "Fix this problem"}, "🔧 Fix it");
 }
 
+// "queue" or "public group" for the same kind, from its spec.
+const nounOf = (kind, spec) => (kind.nounFor ? kind.nounFor(spec) : kind.noun || kind.label.toLowerCase());
+
 const CHANGE_HINT = {report: "make it the last 90 days", dashboard: "use a donut for the first chart",
-  listView: "add the Stage column", reportFolder: "let the Sales Manager role edit too"};
+  listView: "add the Stage column", reportFolder: "let the Sales Manager role edit too",
+  record: "set the industry to Technology", permissionSet: "make it read only", group: "add Anita Desai"};
 
 const STATUS_LABEL = {pending: "Waiting", loading: "Thinking…", asking: "Needs answers", preview: "Preview", creating: "Creating…",
   done: "Created", skipped: "Skipped", handoff: "Hand-off", error: "Problem"};
@@ -97,7 +101,7 @@ function LivePreview({preview, onFix, busy}) {
   if (!d) return null;
   const max = Math.max(1, ...d.chart.map(c => c.value));
   return h("div", {className: "aib-live"},
-    h("div", {className: "aib-live-h"}, "Live preview: your first rows", d.total ? h("span", {className: "aib-meta"}, ` · ${d.total}`) : null),
+    h("div", {className: "aib-live-h"}, d.title || "Live preview: your first rows", d.total ? h("span", {className: "aib-meta"}, ` · ${d.total}`) : null),
     d.chart.length > 0 && d.chartLabel && h("div", {className: "aib-meta"}, `Chart: ${d.chartLabel} by group`),
     d.chart.length > 0 && h("div", {className: "aib-bars", role: "img", "aria-label": "Preview chart"},
       d.chart.slice(0, 8).map((c, i) => h("div", {key: i, className: "aib-bar-row"},
@@ -108,7 +112,7 @@ function LivePreview({preview, onFix, busy}) {
       h("thead", null, h("tr", null, d.headers.map((x, i) => h("th", {key: i}, x)))),
       h("tbody", null, d.rows.map((r, i) => h("tr", {key: i}, r.map((c, j) => h("td", {key: j}, c)))))))
       : h("div", {className: "aib-meta"}, "No rows match yet (it may still be right: the preview shows your own records)."),
-    h("div", {className: "aib-meta"}, "These rows stay on this screen; they are never sent to the AI."));
+    h("div", {className: "aib-meta"}, d.foot || "These rows stay on this screen; they are never sent to the AI."));
 }
 
 // ── Edit form (no AI) ─────────────────────────────────────────────────
@@ -156,7 +160,7 @@ function EditForm({step, onApply, onCancel}) {
   }
   return h("div", {className: "aib-edit"},
     h("div", {className: "aib-form"}, fields),
-    h("details", {className: "aib-json"}, h("summary", null, "All settings (JSON)"),
+    h("details", {className: "aib-json", open: !fields}, h("summary", null, "All settings (JSON)"),
       h("textarea", {value: json, rows: 10, spellCheck: false, "aria-label": "Spec JSON",
         onChange: e => {
           setJson(e.target.value);
@@ -166,6 +170,15 @@ function EditForm({step, onApply, onCancel}) {
     h("div", {className: "aib-actions"},
       h("button", {className: "btn btn-primary btn-sm", disabled: !!jsonErr, onClick: () => onApply(spec)}, "Apply changes"),
       h("button", {className: "btn btn-secondary btn-sm", onClick: onCancel}, "Cancel")));
+}
+
+// ── When nothing matched: what it can build, as requests to try ───────
+function CanBuild({busy, onPick}) {
+  return h("div", {className: "aib-canbuild"},
+    h("div", {className: "aib-meta"}, "I can build: " + KINDS.filter(k => k.saving !== "handoff").map(k => k.label.toLowerCase()).join(", ") +
+      "; and I hand custom objects, validation rules, Apex, triggers, Lightning components and SOQL to the builders that make them. Try one of these:"),
+    h("div", {className: "aib-chips"}, examplesByArea(KINDS).flatMap(g => g.items.slice(0, 1)).map((x, i) => h("button", {
+      key: i, type: "button", className: "aib-chip", disabled: busy, onClick: () => onPick(x.text)}, h("span", {"aria-hidden": "true"}, x.icon + " "), x.text))));
 }
 
 // ── One step of the plan ──────────────────────────────────────────────
@@ -228,7 +241,7 @@ function StepCard({step, index, total, busy, actions}) {
 function ResultCard({step, kind, busy, actions}) {
   const r = step.result;
   return h("div", {className: "aib-result" + (step.undone ? " undone" : "")},
-    h("div", {className: "aib-result-t"}, step.undone ? `Undone: "${r.label}" was deleted.` : `✓ Created ${kind.noun || kind.label.toLowerCase()} "${r.label}".`),
+    h("div", {className: "aib-result-t"}, step.undone ? `Undone: "${r.label}" was deleted.` : `✓ Created ${nounOf(kind, step.spec)} "${r.label}".`),
     !step.undone && h("div", {className: "aib-actions"},
       r.url && h("a", {className: "btn btn-primary btn-sm", href: r.url, target: "_blank", rel: "noopener noreferrer"}, "Open in Salesforce ↗"),
       h("button", {className: "btn btn-secondary btn-sm", disabled: busy, onClick: () => actions.undo(step)}, "Undo")),
@@ -393,7 +406,7 @@ export function AiBuilder({sfHost, onHandoff, onOpenSettings}) {
     },
     create: async step => {
       const kind = kindById(step.kind);
-      const ok = await confirmDialog({title: `Create this ${kind.noun || kind.label.toLowerCase()}?`,
+      const ok = await confirmDialog({title: `Create this ${nounOf(kind, step.spec)}?`,
         message: kind.summary(step.spec, step.ctx).join("\n"), confirmLabel: "Create", danger: false});
       if (!ok) return;
       setBusy(true);
@@ -410,8 +423,8 @@ export function AiBuilder({sfHost, onHandoff, onOpenSettings}) {
     },
     undo: async step => {
       const kind = kindById(step.kind);
-      const ok = await confirmDialog({title: `Undo: delete ${kind.noun || kind.label.toLowerCase()} "${step.result.label}"?`,
-        message: step.kind === "report" || step.kind === "dashboard" ? "It goes to the Recycle Bin." : "This deletes it from Salesforce.",
+      const ok = await confirmDialog({title: `Undo: delete ${nounOf(kind, step.spec)} "${step.result.label}"?`,
+        message: ["report", "dashboard", "record"].includes(step.kind) ? "It goes to the Recycle Bin." : "This deletes it from Salesforce.",
         confirmLabel: "Delete it"});
       if (!ok) return;
       setBusy(true);
@@ -481,7 +494,8 @@ export function AiBuilder({sfHost, onHandoff, onOpenSettings}) {
           turn.routing && h("div", {className: "aib-msg aib-ai aib-meta"}, h("span", {className: "aib-dot"}), "Reading your request…"),
           !turn.routing && h("div", {className: "aib-msg aib-ai"},
             steps.length ? h(React.Fragment, null, "I understood: ", h(Bold, {text: turn.understood})) : "I couldn't match that to something I can build yet.",
-            turn.unclear.length > 0 && h("div", {className: "aib-meta"}, `Not covered here: ${turn.unclear.join("; ")}.`)),
+            turn.unclear.length > 0 && h("div", {className: "aib-meta"}, `Not covered here: ${turn.unclear.join("; ")}.`),
+            !steps.length && h(CanBuild, {busy, onPick: text => start(text, {followUp: true})})),
           steps.length > 1 && h("ol", {className: "aib-plan", "aria-label": "Plan"}, steps.map(st => h("li", {key: st.id, className: "s-" + st.status},
             `${kindById(st.kind).icon} ${kindById(st.kind).label}`, h("span", {className: "aib-meta"}, ` · ${STATUS_LABEL[st.status]}`)))),
           steps.filter(st => st.status !== "pending").map(st => h(StepCard, {key: st.id, step: st, index: steps.indexOf(st), total: steps.length, busy, actions})));

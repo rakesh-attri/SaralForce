@@ -58,6 +58,13 @@ async function pickCombo(page, inputIndex, optionText) {
   await page.locator("[role=option]", {hasText: optionText}).first().click();
   await wait(page, 500);
 }
+// The OmniStudio tab is unreleased: its dev preview is turned on for its shots only.
+async function omniPreview(page) {
+  await page.evaluate(() => globalThis.localStorage.setItem("sfoc_omni_preview", "1"));
+  await page.reload();
+  await page.waitForSelector("#insp-tab-omni", {timeout: 15000});
+  await page.addStyleTag({content: "#fake-record { display: none !important; }"});
+}
 async function metadataItem(page, kind, text) {
   await tab(page, "metadata");
   if (kind) await click(page, kind, 2000);
@@ -164,6 +171,7 @@ const SHOTS = {
   },
   "omnistudio-datamappers": async (page) => {
     // A Data Mapper compared with the same one in UAT.
+    await omniPreview(page);
     await tab(page, "omni");
     await wait(page, 2000);
     await first(page, ".omni-list-row", 3000, "PaymentResponseTransform");
@@ -180,7 +188,7 @@ const SHOTS = {
     });
     await wait(page, 400);
   },
-  "omnistudio": async (page) => { await tab(page, "omni"); await wait(page, 3000); },
+  "omnistudio": async (page) => { await omniPreview(page); await tab(page, "omni"); await wait(page, 3000); },
   "ai-builder": async (page) => {
     await click(page, "AI Object Builder", 1500);
     await click(page, "AI Builder", 1000);

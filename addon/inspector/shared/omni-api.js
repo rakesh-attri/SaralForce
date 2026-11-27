@@ -11,7 +11,7 @@
 //   2. The Metadata API (listMetadata / retrieve): the org's own mappers.
 import {apiVersion} from "../../inspector.js";
 import {describeMetadata, loadCatalog, listComponents, retrieve, queryAll} from "./deploy-api.js";
-import {parseDataMapper, fromRecords, mapperType, referencesTo} from "../../core/omni-datamapper.js";
+import {parseDataMapper, fromRecords, mapperType, referencesTo, mergeMappers, sourcesNote} from "../../core/omni-datamapper.js";
 import {bytesToText} from "../../core/zip.js";
 
 export const OMNI_TYPES = [
@@ -38,6 +38,12 @@ export function omniCapability(org) {
     }));
   }
   return capCache.get(org.host);
+}
+
+// The OmniStudio builder page for one Data Mapper (by its full name, Name_1).
+export function builderUrl(org, fullName) {
+  const host = String(org.host || (org.conn && org.conn.host) || "").replace(/\.my\.salesforce\.com$/, ".lightning.force.com");
+  return host ? `https://${host}/builder_omnistudio/omnistudioBuilder.app?type=dataraptor&name=${encodeURIComponent(fullName)}` : "";
 }
 
 // "GetInvoices_2" → {name: "GetInvoices", version: 2}.
@@ -104,6 +110,86 @@ async function allRecords(org, {fresh = false} = {}) {
   return p;
 }
 
+// ── Other places a Data Mapper can live ───────────────────────────────
+// Some orgs list more Data Mappers in Salesforce than the OmniDataTransform
+// query returns (Industries content, the managed package's DRBundle__c,
+// Data Mapper views). Each source is tried; rows merge by name, and the count
+// from each is shown so a short list says where the rest are.
+// Rows of an object that holds Data Mappers (a package's own object or a
+// Data Mapper view). Its field names vary, so they come from its describe;
+// sorting happens here (some views refuse ORDER BY), and if Salesforce
+// refuses a query a simpler one is tried. The last refusal is reported.
+async function readMapperObject(org, objectName) {
+  const d = await describeObject(org, objectName);
+  const fields = d.fields || [];
+  const has = n => fields.find(f => f.name.toLowerCase() === n.toLowerCase());
+  const pick = (...names) => {
+    for (const n of names) {
+      const f = has(n) || fields.find(x => x.name.toLowerCase().endsWith("__" + n.toLowerCase() + "__c"));
+      if (f) return f.name;
+    }
+    return "";
+  };
+  const nameF = (fields.find(f => f.nameField) || {}).name || pick("Name", "DeveloperName", "UniqueName", "MasterLabel", "Label");
+  const typeF = pick("Type", "DataMapperType", "TransformType", "MapperType");
+  const descF = pick("Description");
+  const activeF = pick("IsActive", "Active");
+  const versionF = pick("VersionNumber", "Version");
+  const changedF = pick("LastModifiedDate");
+  const idF = has("Id") ? "Id" : "";
+  const nsF = pick("NamespacePrefix", "Namespace");
+  const wanted = [...new Set([idF, nameF, typeF, descF, activeF, versionF, changedF, nsF].filter(Boolean))];
+  if (!nameF) throw new Error(`no name field among: ${fields.map(f => f.name).slice(0, 20).join(", ")}`);
+  let list = null;
+  let lastError = null;
+  for (const soql of [`SELECT ${wanted.join(", ")} FROM ${objectName}`, `SELECT ${wanted.join(", ")} FROM ${objectName} LIMIT 2000`,
+    `SELECT ${[idF, nameF].filter(Boolean).join(", ")} FROM ${objectName} LIMIT 2000`]) {
+    try { list = await queryAll(org.conn, soql); break; } catch (e) { lastError = e; }
+  }
+  if (!list) throw lastError || new Error("no rows");
+  return list.map(r => {
+    const version = versionF && r[versionF] != null ? Math.round(Number(r[versionF])) : null;
+    return {id: r[idF] || r[nameF], fullName: version ? `${r[nameF]}_${version}` : r[nameF], name: r[nameF], version,
+      type: mapperType(typeF ? r[typeF] : ""), description: (descF && r[descF]) || "", active: activeF && r[activeF] != null ? !!r[activeF] : null,
+      packaged: true, storedIn: objectName, foundIn: objectName, namespace: (nsF && r[nsF]) || "", lastModifiedDate: (changedF && r[changedF]) || ""};
+  }).sort((x, y) => String(x.name).localeCompare(String(y.name)));
+}
+
+async function extraSources(org, {fresh = false} = {}) {
+  const rows = [];
+  const counts = [];
+  // 1. The same object through the Tooling API.
+  try {
+    const t = await queryAll(org.conn, "SELECT Id, Name, Type, IsActive, VersionNumber, Description FROM OmniDataTransform ORDER BY Name", {tooling: true});
+    counts.push({source: "Tooling API", n: t.length});
+    for (const r of t) {
+      const version = r.VersionNumber == null ? null : Math.round(Number(r.VersionNumber));
+      rows.push({id: r.Id, fullName: `${r.Name}_${version || 1}`, name: r.Name, version, type: mapperType(r.Type), description: r.Description || "",
+        active: r.IsActive == null ? null : !!r.IsActive, packaged: false, foundIn: "Tooling API"});
+    }
+  } catch (e) { counts.push({source: "Tooling API", n: null}); }
+  // 2. Objects named for Data Mappers: OmniDataMapper… views, the managed package's …__DRBundle__c.
+  try {
+    const g = await org.conn.client.request(`/services/data/v${apiVersion}/sobjects/`, {useCache: false});
+    const objects = (g.sobjects || []).filter(o => o.queryable && o.name !== "OmniDataTransform" &&
+      (/^OmniDataMapper/i.test(o.name) || /__DRBundle__c$/i.test(o.name))).slice(0, 4);
+    for (const o of objects) {
+      try {
+        const got = await readMapperObject(org, o.name);
+        counts.push({source: o.name, n: got.length});
+        rows.push(...got);
+      } catch (e) { counts.push({source: o.name, n: null, error: e.message || String(e)}); }
+    }
+  } catch (e) { /* no global describe: skip */ }
+  // 3. The Metadata API, packaged ones included.
+  try {
+    const m = await listOmni(org, "OmniDataTransform", {fresh, includeManaged: true});
+    counts.push({source: "Metadata API", n: m.length});
+    for (const r of m) rows.push({...r, type: "", description: "", active: null, packaged: !!r.managed, foundIn: "Metadata API"});
+  } catch (e) { counts.push({source: "Metadata API", n: null}); }
+  return {rows, counts};
+}
+
 // ── List: every Data Mapper with its type ─────────────────────────────
 // Rows: {id, fullName, name, version, type, description, active, inputType,
 // outputType, packaged, lastModifiedDate, lastModifiedByName}. rows.source is
@@ -125,14 +211,19 @@ export async function listDataMappers(org, {fresh = false} = {}) {
         lastModifiedDate: r.LastModifiedDate || "", lastModifiedByName: (r.LastModifiedBy && r.LastModifiedBy.Name) || ""
       };
     });
-    rows.source = "records";
-    return rows;
+    const extra = await extraSources(org, {fresh});
+    const all = mergeMappers(rows, extra.rows);
+    all.source = "records";
+    all.note = sourcesNote([{source: "OmniDataTransform records", n: rows.length}, ...extra.counts]);
+    return all;
   } catch (e) {
-    const rows = (await listOmni(org, "OmniDataTransform", {fresh, includeManaged: true}))
-      .map(r => ({...r, type: "", description: "", active: null, packaged: !!r.managed}));
-    rows.source = "metadata";
-    rows.note = "Listed through the Metadata API: a type shows once a mapper is opened.";
-    return rows;
+    const extra = await extraSources(org, {fresh});
+    if (!extra.rows.length) throw e;
+    const all = mergeMappers([], extra.rows);
+    all.source = "metadata";
+    all.note = sourcesNote([{source: "OmniDataTransform records", n: null}, ...extra.counts]) +
+      ". The records can't be read here, so a type shows once a mapper is opened.";
+    return all;
   }
 }
 
@@ -163,6 +254,44 @@ export async function getDataMapper(org, row, {fresh = false} = {}) {
   const r = typeof row === "string" ? {fullName} : row;
   const k = `${org.host}|${fullName}`;
   if (!fresh && mapperCache.has(k)) return mapperCache.get(k);
+  if (r.storedIn) {
+    // Listed only by a Data Mapper view: every route that can hand over its
+    // mappings is tried, and the error says which ones answered nothing.
+    const tried = [];
+    try {
+      const recs = await allRecords(org);
+      const head = recs.header.find(x => x.Id === r.id || String(x.Name).toLowerCase() === String(r.name).toLowerCase());
+      if (head) return await fromQuery(org, {...r, id: head.Id});
+      // The mapping rows may be readable even when the header isn't.
+      const items = recs.items.get(r.id) || [];
+      if (items.length) {
+        const header = {Id: r.id, Name: r.name, UniqueName: fullName, Type: r.type, Description: r.description, IsActive: r.active,
+          VersionNumber: r.version, NamespacePrefix: r.namespace || null};
+        const got = {mapper: fromRecords(header, items), xml: null, records: {header, items}, at: Date.now(), host: org.host, fullName};
+        mapperCache.set(k, got);
+        return got;
+      }
+      tried.push("no OmniDataTransform or OmniDataTransformItem records for it");
+    } catch (e) { tried.push("the OmniDataTransform records can't be read"); }
+    const names = [...new Set([fullName, r.namespace ? `${r.namespace}__${fullName}` : ""].filter(Boolean))];
+    for (const name of names) {
+      try {
+        const {files} = await retrieve(org.conn, {OmniDataTransform: [name]});
+        const xml = pickXml(files, name) || pickXml(files, null);
+        if (xml) {
+          const got = {mapper: parseDataMapper(xml), xml, at: Date.now(), host: org.host, fullName};
+          mapperCache.set(k, got);
+          return got;
+        }
+        tried.push(`the Metadata API returned nothing for ${name}`);
+      } catch (e) { tried.push(`the Metadata API refused ${name} (${String(e.message || e).slice(0, 80)})`); }
+    }
+    const err = new Error(`${r.name} is a Data Mapper Salesforce lists only through ${r.storedIn}${r.namespace ? ` (package ${r.namespace})` : ""}, and it doesn't let the API read its mappings: ${tried.join("; ")}.` +
+      (r.active === false ? " It is inactive, and the Metadata API only hands over active Data Mappers." : "") +
+      " The OmniStudio builder can still show it.");
+    err.openUrl = builderUrl(org, fullName);
+    throw err;
+  }
   let out = null;
   let retrieveError = "";
   if (!r.packaged) {

@@ -421,8 +421,12 @@ export function analyticsLlm(system, user) {
     if (/validation rule|prevent saving/.test(req)) steps.push({kind: "validationRule", goal: req});
     if (/soql|query/.test(req)) steps.push({kind: "query", goal: req});
     if (/custom object|new object/.test(req)) steps.push({kind: "customObject", goal: req});
-    if (!steps.length) steps.push({kind: "report", goal: req});
-    const names = {report: "report", reportFolder: "report folder", dashboard: "dashboard", listView: "list view", validationRule: "validation rule", query: "SOQL query", customObject: "custom object"};
+    if (/\b(create|add|new|insert)\b.*\b(account|contact|lead|case|task|opportunity|record)s?\b/.test(req) && !/report|list view|object/.test(req)) steps.push({kind: "record", goal: req});
+    if (/permission set|give access|grant access/.test(req)) steps.push({kind: "permissionSet", goal: req});
+    if (/queue|public group/.test(req)) steps.push({kind: "group", goal: req});
+    // Nothing it can build: no steps, like the real router.
+    if (!steps.length) return JSON.stringify({understood: "", steps: [], unclear: [req]});
+    const names = {record: "record", permissionSet: "permission set", group: req.includes("queue") ? "queue" : "public group", report: "report", reportFolder: "report folder", dashboard: "dashboard", listView: "list view", validationRule: "validation rule", query: "SOQL query", customObject: "custom object"};
     return JSON.stringify({understood: steps.map(s => `A **${names[s.kind]}**`).join(" + "), steps, unclear: []});
   }
   const kind = pick(/^Kind: (\w+)\./m, system);
@@ -479,6 +483,29 @@ export function analyticsLlm(system, user) {
     return JSON.stringify({note: "Open opportunities, newest close date first.", spec: {object: "Opportunity", label: "My Open Opportunities", name: "My_Open_Opportunities",
       columns: ["Name", "AccountId", "Amount", "CloseDate", "StageName"], filters: [{field: "IsClosed", operator: "equals", value: "false"}],
       scope: a.whose === "Everything" ? "Everything" : "Mine", sharedTo: {everyone: true}}});
+  }
+  if (kind === "record") {
+    if (cur) return JSON.stringify({spec: cur, note: "No change needed."});
+    const req = pick(/^Request: ([\s\S]*?)$/m, user);
+    const name = (/(?:name|named|called)\s+["“]?([^"”,.]+)/i.exec(req) || [])[1] || "Saralforce";
+    if (/contact/i.test(req)) {
+      const [first, ...rest] = name.trim().split(/\s+/);
+      return JSON.stringify({note: "A contact with the name you gave.", spec: {object: "Contact", records: [{FirstName: rest.length ? first : "", LastName: rest.length ? rest.join(" ") : first}]}});
+    }
+    return JSON.stringify({note: "Only the name you gave; nothing else was made up.", spec: {object: "Account", records: [{Name: name.trim()}]}});
+  }
+  if (kind === "permissionSet") {
+    if (cur) return JSON.stringify({spec: cur, note: "No change needed."});
+    return JSON.stringify({note: "Read and edit, no delete.", spec: {label: "Support Case Access", name: "Support_Case_Access",
+      description: "Read and edit cases", objects: [{object: "Case", read: true, create: true, edit: true}], fields: [], assignTo: ["Priya Nair"]}});
+  }
+  if (kind === "group") {
+    if (cur) return JSON.stringify({spec: cur, note: "No change needed."});
+    const req = pick(/^Request: ([\s\S]*?)$/m, user);
+    const queue = /queue/i.test(req);
+    return JSON.stringify({note: queue ? "A queue for cases." : "A public group.", spec: queue
+      ? {type: "Queue", label: "Tier 2 Support", name: "Tier_2_Support", members: ["Priya Nair", "Anita Desai"], objects: ["Case"]}
+      : {type: "Regular", label: "Sales Leaders", name: "Sales_Leaders", members: ["Rakesh Sharma", "Vikram Rao"]}});
   }
   if (kind === "reportFolder") {
     return JSON.stringify({spec: cur || {label: "Sales Rep Reports", name: "Sales_Rep_Reports", type: "report",

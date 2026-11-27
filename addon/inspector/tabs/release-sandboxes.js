@@ -44,7 +44,6 @@ export function SandboxesView({goTo}) {
   const [term, setTerm] = React.useState("");
   const [typeF, setTypeF] = React.useState("all");
   const [statusF, setStatusF] = React.useState("all");
-  const [urlStyle, setUrlStyle] = useFfSession("release", "sbxUrl", "enhanced");
   const [hidden, setHidden] = useFfSession("release", "sbxHidden", []);
   const [showCols, setShowCols] = React.useState(false);
   const [staleOff, setStaleOff] = React.useState(false);
@@ -114,7 +113,8 @@ export function SandboxesView({goTo}) {
   const staleDev = stale.filter(r => r.license === "DEVELOPER" || r.license === "DEVELOPER PRO");
   const selected = (rows || []).filter(r => sel.has(r.id));
   const toggle = id => { const n = new Set(sel); if (n.has(id)) n.delete(id); else n.add(id); setSel(n); };
-  const url = r => loginUrl(r, {style: urlStyle, prodHost: prod ? prod.host : ""});
+  // Login URLs always use the org's My Domain address.
+  const url = r => loginUrl(r, {style: "enhanced", prodHost: prod ? prod.host : ""});
   // Columns that drop out as the panel narrows, so the table never scrolls sideways.
   const [boxW, setBoxW] = React.useState(1400);
   const roRef = React.useRef(null);
@@ -275,9 +275,6 @@ export function SandboxesView({goTo}) {
         h("select", {className: "sbx-select", value: statusF, "aria-label": "Status", onChange: e => setStatusF(e.target.value)},
           h("option", {value: "all"}, "All statuses"), Object.entries(STATUS_GROUPS).filter(([k]) => k !== "unknown").map(([k, v]) => h("option", {key: k, value: k}, v.label)))),
       h("div", {className: "sbx-tools"},
-        h("span", {className: "rel-org-l"}, "URL"),
-        [["enhanced", "Domain"], ["test", "test.salesforce.com"]].map(([id, label]) => h("label", {key: id, className: "sbx-radio"},
-          h("input", {type: "radio", name: "sbx-url", checked: urlStyle === id, onChange: () => setUrlStyle(id)}), " ", label)),
         h("span", {className: "sbx-tools-r"},
           h("button", {className: "btn btn-secondary btn-sm", onClick: () => setShowCols(!showCols), "aria-expanded": showCols}, "⚙ Columns"),
           h("button", {className: "btn btn-secondary btn-sm", onClick: () => downloadText("sandboxes.csv", csvOf(visible))}, "⬇ Export CSV"))),

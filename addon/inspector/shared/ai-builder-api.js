@@ -15,6 +15,10 @@ import {
 import {normalizeFolderSpec, findShareTarget} from "../../core/ai-builder/kinds/report-folder.js";
 import {normalizeDashboardSpec, findReport, dashboardXml, dashboardPackageXml} from "../../core/ai-builder/kinds/dashboard.js";
 import {normalizeListViewSpec, listViewXml, listViewSoql} from "../../core/ai-builder/kinds/list-view.js";
+import {normalizeRecordSpec, coerceValue, isSfId} from "../../core/ai-builder/kinds/record.js";
+import {normalizePermSetSpec} from "../../core/ai-builder/kinds/permission-set.js";
+import {normalizeGroupSpec} from "../../core/ai-builder/kinds/group.js";
+import {matchUsers} from "../../core/ai-builder/kinds/people.js";
 
 const cache = new Map();
 const once = (key, fn) => {
@@ -209,13 +213,206 @@ async function listViewUndo(result) {
     `<met:type>ListView</met:type><met:fullNames>${result.object}.${result.name}</met:fullNames>`);
 }
 
+// ── Shared: objects, users, record writes ─────────────────────────────
+const rest = (path, opts = {}) => sfConn.rest(`/services/data/v${apiVersion}${path}`, {useCache: false, ...opts});
+const createRow = async (object, body) => {
+  const r = await rest(`/sobjects/${encodeURIComponent(object)}`, {method: "POST", body});
+  if (!r || !r.id) throw new Error(`Salesforce did not return the new ${object}'s Id.`);
+  return r.id;
+};
+const deleteRow = (object, id) => rest(`/sobjects/${encodeURIComponent(object)}/${encodeURIComponent(id)}`, {method: "DELETE", responseType: "text"});
+const allObjects = () => once("sobjects", async () => {
+  const r = await rest("/sobjects/");
+  return (r.sobjects || []).filter(o => o.queryable && o.layoutable !== false && o.createable !== false)
+    .map(o => ({name: o.name, label: o.label, plural: o.labelPlural || o.label}));
+});
+const describeOf = object => once("describe:" + object, () => rest(`/sobjects/${encodeURIComponent(object)}/describe`));
+const rankObjects = (all, text, max = 6) => all.map(o => ({o, s: score(text, `${o.label} ${o.plural} ${o.name}`)}))
+  .filter(x => x.s > 0).sort((a, b) => b.s - a.s).slice(0, max).map(x => x.o);
+// Active users, kept here: names are matched in the browser, never sent to the AI.
+const activeUsers = () => once("users", async () => (await A.soql(
+  "SELECT Id, Name, Username, Alias, Email FROM User WHERE IsActive = true AND UserType = 'Standard' ORDER BY Name LIMIT 2000"))
+  .map(u => ({id: u.Id, name: u.Name, username: u.Username, alias: u.Alias, email: u.Email})));
+const quoteSoql = v => `'${String(v).replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+
+// ── Record ────────────────────────────────────────────────────────────
+async function recordContext(key, {goal, request} = {}) {
+  const text = `${request || ""} ${goal || ""}`;
+  const all = await allObjects();
+  const ranked = rankObjects(all, text);
+  const object = key || (ranked[0] && ranked[0].name) || "";
+  const ctx = {key: object, object, objects: ranked, fields: []};
+  if (!object) return ctx;
+  const d = await describeOf(object);
+  const settable = (d.fields || []).filter(f => f.createable !== false && !f.calculated && !f.autoNumber && f.type !== "id" &&
+    !/^(CreatedDate|CreatedById|LastModifiedDate|LastModifiedById|SystemModstamp|IsDeleted)$/.test(f.name));
+  const fields = settable.map(f => ({name: f.name, label: f.type === "reference" ? String(f.label).replace(/ ID$/, "") : f.label, type: f.type,
+    required: f.nillable === false && !f.defaultedOnCreate && f.type !== "boolean" && f.name !== "OwnerId",
+    ...(f.picklistValues && f.picklistValues.length ? {values: f.picklistValues.filter(p => p.active !== false).slice(0, 25).map(p => p.value), restricted: !!f.restrictedPicklist} : {}),
+    ...(f.type === "reference" && f.referenceTo && f.referenceTo[0] ? {ref: f.referenceTo[0]} : {}),
+    ...(f.length ? {length: f.length} : {})}));
+  const required = fields.filter(f => f.required);
+  ctx.fields = [...required, ...trimByRelevance(fields.filter(f => !f.required), text, f => `${f.label} ${f.name}`, 70)];
+  return ctx;
+}
+
+// Lookups named by the user ("Acme") become Ids; numbers and checkboxes get their types.
+async function resolvedRecords(spec, ctx) {
+  const s = normalizeRecordSpec(spec);
+  const fields = (ctx && ctx.fields) || [];
+  const found = {};
+  const out = [];
+  for (const r of s.records) {
+    const row = {};
+    for (const [k, v] of Object.entries(r)) {
+      const f = fields.find(x => x.name === k);
+      if (f && f.type === "reference" && !isSfId(v)) {
+        const target = f.ref || "Account";
+        const cacheKey = `${target}:${v}`;
+        if (!found[cacheKey]) {
+          const nameField = target === "Case" ? "CaseNumber" : "Name";
+          const rows = await A.soql(`SELECT Id FROM ${target} WHERE ${nameField} = ${quoteSoql(v)} LIMIT 2`);
+          if (!rows.length) throw new Error(`No ${target} named "${v}" for ${f.label}.`);
+          if (rows.length > 1) throw new Error(`More than one ${target} is named "${v}"; give ${f.label} as an Id.`);
+          found[cacheKey] = rows[0].Id;
+        }
+        row[k] = found[cacheKey];
+      } else row[k] = coerceValue(f, v);
+    }
+    out.push(row);
+  }
+  return {object: s.object, records: out};
+}
+
+async function recordPreview(spec, ctx) {
+  const {records} = await resolvedRecords(spec, ctx);
+  const fields = (ctx && ctx.fields) || [];
+  const label = n => (fields.find(f => f.name === n) || {}).label || n;
+  const cols = [...new Set(records.flatMap(r => Object.keys(r)))];
+  return {title: "Checked: what will be saved", headers: cols.map(label), rows: records.map(r => cols.map(c => String(r[c] ?? ""))), chart: [],
+    total: records.length > 1 ? `${records.length} records` : "", foot: "Lookups are found by name in your org; nothing here is sent to the AI."};
+}
+
+async function recordApply(spec, ctx) {
+  const {object, records} = await resolvedRecords(spec, ctx);
+  const ids = [];
+  try {
+    for (const r of records) ids.push(await createRow(object, r));
+  } catch (e) {
+    // All or nothing: records already made go again.
+    await Promise.all(ids.map(id => deleteRow(object, id).catch(() => {})));
+    throw new Error(`${e.message}${ids.length ? ` (the ${ids.length} record(s) already made were removed)` : ""}`);
+  }
+  const first = normalizeRecordSpec(spec).records[0] || {};
+  const name = first.Name || [first.FirstName, first.LastName].filter(Boolean).join(" ") || first.Subject || first.Title || "";
+  return {kind: "record", id: ids[0], ids, object, name,
+    label: ids.length > 1 ? `${ids.length} ${object} records` : name || `${object} ${ids[0]}`,
+    url: ids.length > 1 ? orgUrl(`/lightning/o/${encodeURIComponent(object)}/list`) : orgUrl(`/lightning/r/${encodeURIComponent(object)}/${ids[0]}/view`)};
+}
+
+async function recordUndo(result) {
+  for (const id of result.ids || [result.id]) await deleteRow(result.object, id);
+}
+
+// ── Permission set ────────────────────────────────────────────────────
+async function permSetContext(key, {goal, request} = {}) {
+  const text = `${request || ""} ${goal || ""}`;
+  const [all, users, existing] = await Promise.all([allObjects(), activeUsers().catch(() => []),
+    once("permsets", () => A.soql("SELECT Name FROM PermissionSet WHERE IsOwnedByProfile = false LIMIT 2000").then(r => r.map(x => x.Name))).catch(() => [])]);
+  const named = String(key || "").replace(/^perm:/, "").split(",").filter(Boolean);
+  const objects = [...all.filter(o => named.includes(o.name)), ...rankObjects(all, text, 12).filter(o => !named.includes(o.name))].slice(0, 14);
+  const fieldsByObject = {};
+  for (const o of named.slice(0, 6)) {
+    try {
+      const d = await describeOf(o);
+      fieldsByObject[o] = (d.fields || []).filter(f => (f.permissionable !== undefined ? f.permissionable : (f.nillable && f.type !== "id")))
+        .slice(0, 80).map(f => ({name: f.name, readOnly: !!f.calculated || f.updateable === false}));
+    } catch (e) { /* unknown object: validate says so */ }
+  }
+  return {key: key || "perm:", objects, allObjects: all, fieldsByObject, users, existing};
+}
+
+async function permSetApply(rawSpec, ctx) {
+  const spec = normalizePermSetSpec(rawSpec);
+  const assignees = matchUsers((ctx && ctx.users) || [], spec.assignTo);
+  if (assignees.errors.length) throw new Error(assignees.errors.join(" "));
+  const psId = await createRow("PermissionSet", {Name: spec.name, Label: spec.label, Description: spec.description || null});
+  const assignmentIds = [];
+  try {
+    for (const o of spec.objects) {
+      await createRow("ObjectPermissions", {ParentId: psId, SobjectType: o.object, PermissionsRead: o.read, PermissionsCreate: o.create,
+        PermissionsEdit: o.edit, PermissionsDelete: o.delete, PermissionsViewAllRecords: o.viewAll, PermissionsModifyAllRecords: o.modifyAll});
+    }
+    for (const f of spec.fields) {
+      await createRow("FieldPermissions", {ParentId: psId, SobjectType: f.field.split(".")[0], Field: f.field, PermissionsRead: f.read, PermissionsEdit: f.edit});
+    }
+    for (const u of assignees.found) assignmentIds.push(await createRow("PermissionSetAssignment", {AssigneeId: u.id, PermissionSetId: psId}));
+  } catch (e) {
+    for (const id of assignmentIds) await deleteRow("PermissionSetAssignment", id).catch(() => {});
+    await deleteRow("PermissionSet", psId).catch(() => {});
+    throw new Error(`${e.message} (the permission set was not kept)`);
+  }
+  cache.delete("permsets");
+  return {kind: "permissionSet", id: psId, name: spec.name, label: spec.label, assignmentIds,
+    url: orgUrl(`/lightning/setup/PermSets/page?address=${encodeURIComponent("/" + psId)}`)};
+}
+
+async function permSetUndo(result) {
+  for (const id of result.assignmentIds || []) await deleteRow("PermissionSetAssignment", id);
+  await deleteRow("PermissionSet", result.id);
+  cache.delete("permsets");
+}
+
+// ── Public group or queue ─────────────────────────────────────────────
+async function groupContext() {
+  const [users, groups, existing, queueObjects] = await Promise.all([
+    activeUsers().catch(() => []), once("groups", A.listPublicGroups).catch(() => []),
+    once("groupNames", () => A.soql("SELECT DeveloperName FROM Group WHERE Type IN ('Regular', 'Queue') LIMIT 5000").then(r => r.map(x => x.DeveloperName))).catch(() => []),
+    once("queueObjects", async () => {
+      const d = await describeOf("QueueSobject");
+      const f = (d.fields || []).find(x => x.name === "SobjectType");
+      const vals = ((f && f.picklistValues) || []).filter(p => p.active !== false).map(p => p.value);
+      return vals.length ? vals : ["Case", "Lead"];
+    }).catch(() => ["Case", "Lead"])]);
+  return {key: "groups", users, groups, existing, queueObjects};
+}
+
+async function groupApply(rawSpec, ctx) {
+  const spec = normalizeGroupSpec(rawSpec);
+  const members = matchUsers((ctx && ctx.users) || [], spec.members);
+  if (members.errors.length) throw new Error(members.errors.join(" "));
+  const nested = spec.groups.map(g => ((ctx && ctx.groups) || []).find(x => x.devName === g)).filter(Boolean);
+  const id = await createRow("Group", {Name: spec.label, DeveloperName: spec.name, Type: spec.type,
+    ...(spec.type === "Queue" ? {Email: spec.email || null, DoesSendEmailToMembers: false} : {})});
+  try {
+    for (const o of spec.objects) await createRow("QueueSobject", {QueueId: id, SobjectType: o});
+    for (const m of [...members.found, ...nested]) await createRow("GroupMember", {GroupId: id, UserOrGroupId: m.id});
+  } catch (e) {
+    await deleteRow("Group", id).catch(() => {});
+    throw new Error(`${e.message} (the ${spec.type === "Queue" ? "queue" : "group"} was not kept)`);
+  }
+  cache.delete("groupNames");
+  cache.delete("groups");
+  return {kind: "group", id, name: spec.name, label: spec.label, groupType: spec.type,
+    url: orgUrl(spec.type === "Queue" ? "/lightning/setup/Queues/home" : "/lightning/setup/PublicGroups/home")};
+}
+
+async function groupUndo(result) {
+  await deleteRow("Group", result.id);
+  cache.delete("groupNames");
+  cache.delete("groups");
+}
+
 // ── Registry ──────────────────────────────────────────────────────────
 export const AI_BUILDER_API = {
   report: {context: reportContext, preview: reportPreview, apply: reportApply, undo: r => A.deleteReport(r.id)},
   reportFolder: {context: folderContext, preview: null, apply: folderApply, undo: r => A.deleteFolder(r.id)},
   dashboard: {context: dashboardContext, preview: null, apply: dashboardApply,
     undo: async r => { await A.deleteDashboard(r.id || await A.dashboardIdByName(r.name)); cache.delete("reports"); }},
-  listView: {context: listViewContext, preview: listViewPreview, apply: listViewApply, undo: listViewUndo}
+  listView: {context: listViewContext, preview: listViewPreview, apply: listViewApply, undo: listViewUndo},
+  record: {context: recordContext, preview: recordPreview, apply: recordApply, undo: recordUndo},
+  permissionSet: {context: permSetContext, preview: null, apply: permSetApply, undo: permSetUndo},
+  group: {context: groupContext, preview: null, apply: groupApply, undo: groupUndo}
 };
 
 // Forget cached lists a new item changes (after create / undo).

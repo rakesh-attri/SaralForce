@@ -38,7 +38,9 @@ export const MAPPER_TYPES = ["Extract", "Turbo Extract", "Transform", "Load"];
 export function mapperType(raw) {
   const t = String(raw || "");
   if (/turbo/i.test(t)) return "Turbo Extract";
-  return MAPPER_TYPES.find(x => x.toLowerCase() === t.toLowerCase()) || t || "Unknown";
+  // The managed package's names: "Extract (JSON)", "Load (Object)", "Transform (JSON)".
+  const base = t.replace(/\s*\(.*\)\s*$/, "");
+  return MAPPER_TYPES.find(x => x.toLowerCase() === base.toLowerCase()) || t || "Unknown";
 }
 
 // Header fields shown on the overview; everything else stays in settings.
@@ -482,3 +484,23 @@ export function diffCsvRows(d) {
     Details: r.changes.map(c => `${c.field}: ${c.left === "" || c.left == null ? "not set" : c.left} → ${c.right === "" || c.right == null ? "not set" : c.right}`).join("; ") || r.note || ""
   }));
 }
+
+// ── One list from several sources (OmniDataTransform records, the Tooling
+// API, a package's own object, the Metadata API): merged by name.
+const nameKey = r => String(r.name || r.fullName || "").toLowerCase();
+
+// Rows from the other sources that the first list doesn't have yet.
+export function mergeMappers(base, extra) {
+  const have = new Set(base.map(nameKey));
+  const added = [];
+  for (const r of extra) {
+    const k = nameKey(r);
+    if (!k || have.has(k)) continue;
+    have.add(k);
+    added.push(r);
+  }
+  return [...base, ...added].sort((a, b) => String(a.name).localeCompare(String(b.name)) || (b.version || 0) - (a.version || 0));
+}
+
+export const sourcesNote = counts => "Found in: " + counts.map(c => `${c.source} ${c.n != null ? c.n
+  : c.error ? `(not available: ${String(c.error).replace(/\s+/g, " ").slice(0, 140)})` : "(not available)"}`).join(" · ");
