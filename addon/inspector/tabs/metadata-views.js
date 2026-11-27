@@ -313,8 +313,8 @@ async function saveRule(id, meta) {
     {method: "PATCH", useCache: false, body: {Metadata: body}});
 }
 
-function RuleAiBox({object, current, onResult}) {
-  const [ask, setAsk] = React.useState("");
+function RuleAiBox({object, current, onResult, initialAsk = ""}) {
+  const [ask, setAsk] = React.useState(initialAsk);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState(null);
   const run = async () => {

@@ -4,7 +4,31 @@
 // attempt. Pure apart from the provider modules it calls.
 import {getSavedConfig, hasValidConfig, getLLMProvider} from "../llm/llm-service.js";
 import {parseJSONFromText} from "./object-builder-rules.js";
-import {recordAiCall} from "./ai-usage.js";
+import {recordAiCall, estimateTokens} from "./ai-usage.js";
+import {getSetting} from "./storage.js";
+
+// Token savers, set in Settings → AI usage:
+//   lean   shorter context (log excerpts halved) and shorter answers
+//   reuse  the same request in this panel session returns the earlier answer
+//   limit  ask before sending a request above this many input tokens (0 = never)
+export const AI_LEAN_KEY = "sfoc_ai_lean";
+export const AI_REUSE_KEY = "sfoc_ai_reuse";
+export const AI_LIMIT_KEY = "sfoc_ai_big_limit";
+export const DEFAULT_BIG_LIMIT = 20000;
+export const aiLean = () => getSetting(AI_LEAN_KEY, false) === true;
+const aiReuse = () => getSetting(AI_REUSE_KEY, true) !== false;
+export const aiBigLimit = () => { const v = Number(getSetting(AI_LIMIT_KEY, DEFAULT_BIG_LIMIT)); return Number.isFinite(v) && v >= 0 ? v : DEFAULT_BIG_LIMIT; };
+// A context budget, halved in Lean mode.
+export const aiBudget = chars => (aiLean() ? Math.round(chars / 2) : chars);
+const LEAN_NOTE = "\n\nKeep the answer as short as it can be while still complete.";
+
+// Answers by exact request, for this panel session only (memory, never saved).
+const answers = new Map();
+const REUSE_MS = 30 * 60e3;
+// The panel registers a confirm dialog here: ({tokens, feature, model}) → Promise<boolean>.
+let bigGuard = null;
+export function setLargeRequestGuard(fn) { bigGuard = typeof fn === "function" ? fn : null; }
+export function clearReusedAnswers() { answers.clear(); }
 
 // Thrown (as message) when no provider is configured; callers already check
 // for this exact string to show the "Set up AI" hint.
@@ -23,7 +47,8 @@ function abortError() {
 // Resolves with the provider's reply text. messages: [{role, content}], or
 // pass system + user. onChunk(fullTextSoFar) streams when the provider can.
 // feature names the call in the AI usage log (tokens, time, input, output).
-export async function askAi({system, user, messages, onChunk, signal, provider: providerOverride, feature} = {}) {
+// fresh: skip the reused answer and always ask the AI again.
+export async function askAi({system, user, messages, onChunk, signal, provider: providerOverride, feature, fresh = false} = {}) {
   const config = getSavedConfig();
   if (!config || !hasValidConfig()) throw new Error(NO_LLM_CONFIG);
   const list = messages ? messages.slice() : [];
@@ -31,8 +56,25 @@ export async function askAi({system, user, messages, onChunk, signal, provider: 
     if (system) list.push({role: "system", content: system});
     list.push({role: "user", content: String(user || "")});
   }
+  if (aiLean() && !providerOverride) {
+    const sys = list.find(m => m.role === "system");
+    if (sys) sys.content = String(sys.content || "") + LEAN_NOTE;
+    else list.unshift({role: "system", content: LEAN_NOTE.trim()});
+  }
   if (signal && signal.aborted) throw abortError();
   const provider = providerOverride || getLLMProvider(config.provider);
+  const key = providerOverride ? "" : JSON.stringify([config.provider, config.model, config.baseUrl || "", list]);
+  const saved = key && aiReuse() && !fresh ? answers.get(key) : null;
+  if (saved && Date.now() - saved.at < REUSE_MS) {
+    recordAiCall({feature, provider: saved.provider, model: config.model, messages: list, reply: saved.text, ms: 0, reused: true});
+    if (onChunk) onChunk(saved.text);
+    return saved.text;
+  }
+  const limit = aiBigLimit();
+  if (bigGuard && limit > 0 && !providerOverride) {
+    const tokens = estimateTokens(list.map(m => m.content).join("\n"));
+    if (tokens > limit && !(await bigGuard({tokens, feature: feature || "AI request", model: config.model, provider: config.provider}))) throw abortError();
+  }
   let usage = null;
   let streamed = "";
   const started = Date.now();
@@ -60,6 +102,10 @@ export async function askAi({system, user, messages, onChunk, signal, provider: 
     throw new Error("The AI returned an empty reply");
   }
   record({reply: text});
+  if (key) {
+    answers.set(key, {text, at: Date.now(), provider: provider.name || config.provider});
+    if (answers.size > 60) answers.delete(answers.keys().next().value);
+  }
   return text;
 }
 
@@ -99,6 +145,7 @@ const LOG_ERROR = /FATAL_ERROR|EXCEPTION_THROWN|System\.\w*Exception|VALIDATION_
 // first, then USER_DEBUG lines), and the tail (how it ended). Omitted spans
 // are marked so the model knows the excerpt is partial.
 export function excerptLog(body, maxChars = 12000, {context = 6} = {}) {
+  maxChars = aiBudget(maxChars);
   const text = String(body || "");
   if (text.length <= maxChars) return text;
   const lines = text.split("\n");

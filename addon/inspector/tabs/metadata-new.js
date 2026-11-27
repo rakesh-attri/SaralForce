@@ -33,9 +33,9 @@ const AI_WRITE = {
     placeholder: "e.g. Record page card showing the Account contacts with a search box"},
 };
 
-function AiWriteBox({kind, form, onResult}) {
+function AiWriteBox({kind, form, onResult, initialAsk = ""}) {
   const cfg = AI_WRITE[kind];
-  const [ask, setAsk] = React.useState("");
+  const [ask, setAsk] = React.useState(initialAsk);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState(null);
   const nameOk = (cfg.nameRe || /^[A-Za-z][A-Za-z0-9_]*$/).test(form.name || "");
@@ -217,9 +217,11 @@ function MultiSelect({value, options, onChange, placeholder, search, id}) {
         !shown.length && h("div", {className: "insp-meta"}, "No matches."))));
 }
 
-function NewDialog({kind, versions, objects, onClose, onCreate, onDeploy, busy, error}) {
+// prefill (AI Builder hand-off): {ask, form} fills the AI box and fields.
+function NewDialog({kind, versions, objects, onClose, onCreate, onDeploy, busy, error, prefill}) {
   const spec = NEW_FORMS[kind];
-  const [form, setForm] = React.useState(() => ({...spec.defaults, apiVersion: versions[0]}));
+  const [form, setForm] = React.useState(() => ({...spec.defaults, apiVersion: versions[0], ...((prefill && prefill.form) || {})}));
+  const initialAsk = (prefill && prefill.ask) || "";
   const [touched, setTouched] = React.useState(false);
   // The org's version list arrives after the dialog opens: follow the
   // newest version until the user picks one.
@@ -263,7 +265,7 @@ function NewDialog({kind, versions, objects, onClose, onCreate, onDeploy, busy, 
     }
     if (fd.type === "airule") {
       return h("div", {key: fd.key, className: "mdn-field mdn-wide"},
-        h(RuleAiBox, {object: form.object, onResult: r => {
+        h(RuleAiBox, {object: form.object, initialAsk, onResult: r => {
           setForm(f => ({...f, formula: r.formula, message: r.errorMessage || f.message, field: r.errorDisplayField || f.field,
             description: r.description || f.description, name: f.name || r.ruleName}));
           setAiNote(r.explanation);
@@ -273,7 +275,7 @@ function NewDialog({kind, versions, objects, onClose, onCreate, onDeploy, busy, 
     if (fd.type === "aiwrite") {
       const n = form.aiFiles ? form.aiFiles.length : 0;
       return h("div", {key: fd.key, className: "mdn-field mdn-wide"},
-        h(AiWriteBox, {kind, form, onResult: r => {
+        h(AiWriteBox, {kind, form, initialAsk, onResult: r => {
           setForm(f => (kind === "lwc"
             ? {...f, aiFiles: r.files,
               label: f.label || r.label,

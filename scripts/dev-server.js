@@ -18,6 +18,7 @@ import {omniRest} from "./mock-omni.js";
 import {ORG2_SESSION as OMNI_ORG2} from "./mock-release.js";
 import {addOrgGuideMock, orgGuideLlm, addOrgGuideDescribes, addOrgGuideApps, addOrgGuidePeople, askOrgLlm} from "./mock-org-guide.js";
 import {mockGithub, githubState, resetGithub} from "./mock-github.js";
+import {analyticsRest, analyticsSoap, analyticsLlm, analyticsState, resetAnalytics} from "./mock-analytics.js";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const addonDir = path.join(root, "addon");
@@ -393,6 +394,8 @@ function api(req, res, url) {
   }
   if (/\/tooling\/runTestsAsynchronous\/?$/.test(p) && req.method === "POST") return json(res, 200, TEST_JOB);
   if (p.startsWith("/services/Soap/s/") && req.method === "POST") return mockExecuteAnonymous(req, res);
+  // AI Builder: Reports & Dashboards REST, Folders REST (before the other mocks).
+  if (analyticsRest(req, res, url, json)) return undefined;
   if (omniRest(req, res, url, json, {org2Session: OMNI_ORG2})) return undefined;
   if (sandboxRest(req, res, url, json, {soqlResult})) return undefined;
   if (releaseRest(req, res, url, json)) return undefined;
@@ -401,6 +404,7 @@ function api(req, res, url) {
     let raw = "";
     req.on("data", c => { raw += c; });
     req.on("end", async () => {
+      if (await analyticsSoap(raw, res)) return;
       if (await releaseSoap(raw, res)) return;
       mockMetadataSoap(Readable.from([Buffer.from(raw)]), res);
     });
@@ -533,6 +537,15 @@ function api(req, res, url) {
     const rows = tables[record[1].toLowerCase()] || [];
     return json(res, 200, rows.find(r => r.Id === record[2]) || {attributes: {type: record[1]}, Id: record[2], Name: "Demo record"});
   }
+  // Show API Names on the harness's fake Order page (test/smoke.html): its
+  // labels mapped to API names, as the UI API layout endpoint returns them.
+  if (/\/ui-api\/layout\/Order\b/.test(p)) {
+    const fields = [["Order Name", "Name"], ["Order Number", "OrderNumber"], ["Account Name", "AccountId"], ["Status", "Status"],
+      ["Order Start Date", "EffectiveDate"], ["Order Amount", "TotalAmount"], ["Order Owner", "OwnerId"],
+      ["Contract Number", "ContractId"], ["Bill To Contact", "BillToContactId"]];
+    return json(res, 200, {sections: [{layoutRows: fields.map(([label, apiName]) =>
+      ({layoutItems: [{label, layoutComponents: [{componentType: "Field", apiName, label}]}]}))}]});
+  }
   if (p.includes("/ui-api/")) return json(res, 200, {fields: {}, layouts: {}, records: {}});
   if (req.method === "GET") return json(res, 200, {});
   // Writes succeed without changing anything.
@@ -658,7 +671,8 @@ function mockLlm(req, res) {
     const system = String(((body.messages || [])[0] || {}).content || "");
     const msgs = body.messages || [];
     const user = String((msgs[msgs.length - 1] || {}).content || "");
-    const guideReply = askOrgLlm(system, user) != null ? askOrgLlm(system, user) : orgGuideLlm(system, user);
+    const aibReply = analyticsLlm(system, user);
+    const guideReply = aibReply != null ? aibReply : askOrgLlm(system, user) != null ? askOrgLlm(system, user) : orgGuideLlm(system, user);
     const content = guideReply != null ? guideReply : /anonymous Apex; fix THAT error/.test(system)
       ? (() => {
         // Run Apex fix: drop the "oops" line Salesforce rejected; data errors get no code change.
@@ -729,6 +743,10 @@ http.createServer((req, res) => {
     return releaseRest(req, res, url, json);
   }
   if (url.pathname === "/mock-github-state") return json(res, 200, githubState());
+  if (url.pathname === "/mock-analytics") {
+    if (url.searchParams.get("reset")) resetAnalytics();
+    return json(res, 200, analyticsState());
+  }
   if (url.pathname.startsWith("/mock-github/")) return mockGithub(req, res, url, json);
   if (url.pathname === "/mock-deploy-log") return json(res, 200, {creates: mockDeployLog, lastFieldUpdate: mockLastFieldUpdate});
   if (url.pathname.startsWith("/services/")) return api(req, res, url);

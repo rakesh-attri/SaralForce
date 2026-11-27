@@ -579,6 +579,9 @@ function MetadataTab() {
   const [drafts, setDraftsState] = React.useState(() => ffLoadJson(DRAFTS_KEY, []));
   const [draftId, setDraftId] = React.useState(null);
   const [newOpen, setNewOpen] = React.useState(false);
+  // AI Builder hand-off: {kind, ask, form} opens New with the request filled in, once.
+  const [handoff, setHandoff] = useFfSession("metadata", "aiHandoff", null);
+  const [prefill, setPrefill] = React.useState(null);
   const [versions, setVersions] = React.useState([apiVersion]);
   const [objects, setObjects] = React.useState([]);
   const [busy, setBusy] = React.useState(false);
@@ -596,6 +599,21 @@ function MetadataTab() {
     else setSelId(t.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  React.useEffect(() => {
+    if (!handoff || !KINDS.some(k => k.id === handoff.kind)) return;
+    setKindId(handoff.kind);
+    setPrefill({ask: handoff.ask || "", form: handoff.form || {}});
+    setHandoff(null);
+    openNew();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // The hand-off fills the dialog once; a later New starts empty.
+  const wasOpen = React.useRef(false);
+  React.useEffect(() => {
+    if (wasOpen.current && !newOpen) setPrefill(null);
+    wasOpen.current = newOpen;
+  }, [newOpen]);
 
   const setDrafts = next => { setDraftsState(next); ffSaveJson(DRAFTS_KEY, next); };
 
@@ -856,7 +874,7 @@ function MetadataTab() {
                   h("div", {className: "insp-meta"}, KIND_HINT[kind.id]),
                   h("button", {className: "btn btn-secondary btn-sm", onClick: openNew}, "＋ New " + (NEW_LABEL[kind.id] || kind.label))))),
     newOpen && kind && h(NewDialog, {
-      kind: kind.id, versions, objects, busy, error: deployErr,
+      kind: kind.id, versions, objects, busy, error: deployErr, prefill,
       onClose: () => { setNewOpen(false); setDeployErr(null); },
       onCreate: d => {
         const nd = withOriginals(d);

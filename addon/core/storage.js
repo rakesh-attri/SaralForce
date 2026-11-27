@@ -7,7 +7,11 @@
 // moved here on first run and then removed from localStorage.
 
 export const SETTING_KEYS = ["llmConfig", "llmModelCache", "sfoc_celebrate", "sfoc_open_inspector_tab", "sfoc_tours",
-  "sfoc_ai_usage_totals", "sfoc_ai_usage_toast", "githubConfig"];
+  "sfoc_ai_usage_totals", "sfoc_ai_usage_toast", "githubConfig",
+  // AI usage & cost (Settings): token savers and your own prices.
+  "sfoc_ai_lean", "sfoc_ai_reuse", "sfoc_ai_big_limit", "sfoc_ai_price_overrides",
+  // Feature gallery on Settings: persona, explored features, collapsed.
+  "sfoc_showcase"];
 
 const cache = new Map();
 let ready = false;

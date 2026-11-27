@@ -142,7 +142,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     });
     return true;
   } else if (request.message == "openOptions") {
-    const url = chrome.runtime.getURL("options.html" + (request.host ? `?host=${encodeURIComponent(request.host)}` : ""));
+    const url = chrome.runtime.getURL("options.html" + (request.host ? `?host=${encodeURIComponent(request.host)}` : "") +
+      (request.section === "features" ? "#features" : ""));
     chrome.tabs.create({url});
     sendResponse({ok: true, url});
     return true;

@@ -1,10 +1,11 @@
-/* global document, window, HTMLTextAreaElement */
+/* global document, window, HTMLTextAreaElement, Image, innerHeight */
 // README screenshots: one per feature, captured from the local preview
 // (`npm run dev`) against the mock org and the mock AI, so they show no real
 // org data and the same content on every run.
 //
 //   npm run readme-shots                 # every shot
 //   npm run readme-shots -- soql apex    # only these
+//   npm run readme-shots -- --showcase   # the Settings gallery (addon/showcase)
 //
 // Env: BASE_URL (default http://127.0.0.1:8321), BROWSER_CHANNEL (default
 // msedge). Writes docs/screenshots/<name>.png. Dev-only.
@@ -162,18 +163,30 @@ const SHOTS = {
     await page.evaluate(() => window.scrollTo(0, 0));
   },
   "omnistudio-datamappers": async (page) => {
-    // A Data Mapper compared with the same one in UAT. The tab is unreleased:
-    // turn on its dev preview for this shot only.
-    await page.evaluate(() => globalThis.localStorage.setItem("sfoc_omni_preview", "1"));
-    await page.reload();
-    await page.waitForSelector("#insp-tab-omni", {timeout: 15000});
-    await page.addStyleTag({content: "#fake-record { display: none !important; }"});
+    // A Data Mapper compared with the same one in UAT.
     await tab(page, "omni");
     await wait(page, 2000);
     await first(page, ".omni-list-row", 3000, "PaymentResponseTransform");
     await click(page, "⚖️ Compare", 2500);
     await click(page, "Same as left", 4000);
     await show(page, ".omni-detail", 10);
+  },
+  "users-actions": async (page) => {
+    await tab(page, "users");
+    await first(page, ".usr-row", 2500);
+    await page.evaluate(() => {
+      const b = [...document.querySelectorAll("button")].find(x => x.textContent.trim() === "Clone User");
+      if (b) b.scrollIntoView({block: "center"});
+    });
+    await wait(page, 400);
+  },
+  "omnistudio": async (page) => { await tab(page, "omni"); await wait(page, 3000); },
+  "ai-builder": async (page) => {
+    await click(page, "AI Object Builder", 1500);
+    await click(page, "AI Builder", 1000);
+    await page.locator("textarea.aib-input").fill("A report for my sales reps showing their recently closed opportunities");
+    await page.locator("button", {hasText: /^Build$/}).click();
+    await wait(page, 9000);
   },
   "org-info": async (page) => { await tab(page, "org"); await wait(page, 2500); },
   "app-tabs": async (page) => { await tab(page, "apptabs"); await wait(page, 1500); },
@@ -246,8 +259,66 @@ const SHOTS = {
 
 // Shots that are not the panel.
 const PAGES = {
+  "records-show-all": async (page) => {
+    // The panel on an Account record page: Show All Data.
+    await page.goto(`${PANEL}&openRecObj=Account&openRecId=001dN0000000000000`);
+    await page.waitForSelector("[role=tab]", {timeout: 15000});
+    await page.addStyleTag({content: "#fake-record { display: none !important; }"});
+    await wait(page, 2500);
+    await page.locator("button.rec-obj-showall").click();
+    await wait(page, 2500);
+  },
+  "api-names": async (page) => {
+    // The harness's fake Order record page with the launcher and side panel
+    // (test/smoke.html runs the real content script), API names switched on.
+    await page.setViewportSize({width: 1440, height: 860});
+    await page.goto(`${BASE_URL}/smoke.html?host=127.0.0.1#/lightning/r/Order/801dN0000000000001/view`);
+    await wait(page, 2500);
+    await page.addStyleTag({content: "body > #root { display: none !important; } #fake-record { margin: 26px 0 0 40px !important; width: 340px; }"});
+    // The harness's chrome.runtime stand-in has no id, which the content
+    // script needs before it adds its launcher: give it one and load it again.
+    await page.evaluate(() => {
+      globalThis.chrome.runtime.id = "dev";
+      const s = document.createElement("script");
+      s.src = "button.js?shot";
+      document.body.appendChild(s);
+    });
+    await wait(page, 1500);
+    await page.click("#sf-object-creator-btn");
+    await wait(page, 3500);
+    const panel = page.frames().find(fr => fr !== page.mainFrame());
+    await panel.locator("button", {hasText: "Show API Names"}).first().click();
+    await wait(page, 4000);
+  },
+  "settings-usage": async (page) => {
+    // 30 days of made-up usage (numbers only), the same on every run.
+    const {addToTotals, buildEntry} = await import("../addon/core/ai-usage.js");
+    const mix = [
+      ["Log analysis", "Anthropic Claude", "claude-sonnet-5-5", 13800, 650, 9000],
+      ["Explain SOQL", "Anthropic Claude", "claude-sonnet-5-5", 900, 160, 0],
+      ["SOQL from text", "OpenAI", "gpt-6.2-sol", 1300, 120, 0],
+      ["New Apex with AI", "Anthropic Claude", "claude-sonnet-5-5", 5200, 1800, 3000],
+      ["Explain a flow", "OpenAI", "gpt-6.2-sol", 3100, 420, 1200]
+    ];
+    let totals = null;
+    for (let d = 29; d >= 0; d--) {
+      const calls = 1 + ((d * 7) % 5) + (d % 7 < 5 ? 2 : 0);
+      for (let k = 0; k < calls; k++) {
+        const [feature, provider, model, input, output, cached] = mix[(d + k * 3) % mix.length];
+        const e = buildEntry({feature, provider, model, usage: {input, output, reasoning: 0, cached}, messages: [], reply: ""});
+        totals = addToTotals(totals, {...e, at: FROZEN_TIME.getTime() - d * 864e5 - (calls - k) * 600e3});
+      }
+    }
+    await page.addInitScript(tot => {
+      globalThis.localStorage.setItem("sfoc_ai_usage_totals", tot);
+      globalThis.localStorage.setItem("llmConfig", JSON.stringify({provider: "claude", model: "claude-sonnet-5-5", apiKey: "mock-key"}));
+    }, JSON.stringify(totals));
+    await page.goto(`${BASE_URL}/options.html#settings`);
+    await wait(page, 1500);
+    await show(page, "#ai-usage", 16);
+  },
   "settings-ai": async (page) => {
-    await page.goto(`${BASE_URL}/options.html`);
+    await page.goto(`${BASE_URL}/options.html#settings`);
     await wait(page, 1200);
     await page.locator(".opt-provider", {hasText: "Free (test)"}).click();
     await wait(page, 400);
@@ -262,12 +333,12 @@ const PAGES = {
     await page.goto(`${BASE_URL}/smoke.html?host=127.0.0.1&view=inspector`);
     await page.setContent(`<!doctype html><html><body style="margin:0;font-family:Segoe UI,Arial,sans-serif;background:#f3f3f3">
       <div style="height:48px;background:#fff;border-bottom:1px solid #ddd;display:flex;align-items:center;padding:0 16px;color:#032d60;font-weight:600">Sales &nbsp;·&nbsp; Accounts &nbsp;·&nbsp; Contacts &nbsp;·&nbsp; Opportunities &nbsp;·&nbsp; Reports</div>
-      <div style="margin:16px;width:440px;background:#fff;border-radius:8px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.1)">
+      <div id="sf-record" style="margin:16px;width:440px;background:#fff;border-radius:8px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.1)">
         <div style="font-size:12px;color:#706e6b">Account</div><div style="font-size:20px;font-weight:700;color:#080707">Acme Corp</div>
         <div style="margin-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:13px;color:#3e3e3c">
           <div>Industry<br><b>Technology</b></div><div>Phone<br><b>555-0100</b></div><div>Type<br><b>Customer</b></div><div>Owner<br><b>Priya Nair</b></div></div></div>
-      <div style="position:fixed;right:954px;bottom:24px;width:42px;height:42px;border-radius:50%;background:#032d60;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,.25)">${svg}</div>
-      <iframe src="${PANEL}" style="position:fixed;top:0;right:0;width:940px;height:100%;border:0;box-shadow:-4px 0 18px rgba(0,0,0,.18);background:#fff"></iframe>
+      <div id="sf-launch" style="position:fixed;right:954px;bottom:24px;width:42px;height:42px;border-radius:50%;background:#032d60;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,.25)">${svg}</div>
+      <iframe id="sf-panel" src="${PANEL}" style="position:fixed;top:0;right:0;width:940px;height:100%;border:0;box-shadow:-4px 0 18px rgba(0,0,0,.18);background:#fff"></iframe>
       </body></html>`);
     await wait(page, 4000);
     const panel = page.frames().find(fr => fr !== page.mainFrame() && fr.url().includes("smoke.html"));
@@ -301,8 +372,173 @@ async function newPage(browser) {
   return {context, page};
 }
 
+// ── --showcase: the Settings feature gallery ─────────────────────────────
+// Same shots, saved as 960px WebP in addon/showcase/img/<feature id>.webp,
+// plus where each step's control is on the picture (addon/showcase/shots.js).
+const showcaseDir = path.join(root, "addon", "showcase");
+const SHOWCASE_WIDTH = 960;
+
+// Each step's control as [x, y, w, h] in % of the window. A step with no `at`,
+// or whose `at` isn't on screen, gets the visible control whose text best
+// matches the step's words (reported, so a poor guess gets an explicit `at`).
+function measureSpots(steps) {
+  // "#id", ".class", "[attr]", or a tag with or without .class / [attr] / :pseudo.
+  const isSelector = at => /^[#.[]/.test(at) || /^[a-z][a-z0-9-]*([.#[:]|$)/.test(at);
+  // Controls in same-origin iframes (the side panel on a record page) count
+  // too, measured in the window's coordinates.
+  const docs = [{doc: document, dx: 0, dy: 0}];
+  for (const fr of document.querySelectorAll("iframe")) {
+    try {
+      const fr0 = fr.getBoundingClientRect();
+      if (fr.contentDocument) docs.push({doc: fr.contentDocument, dx: fr0.left, dy: fr0.top});
+    } catch { /* cross-origin */ }
+  }
+  const offsetOf = new Map();
+  const rectOf = el => {
+    const r = el.getBoundingClientRect();
+    const o = offsetOf.get(el.ownerDocument) || {dx: 0, dy: 0};
+    return {left: r.left + o.dx, top: r.top + o.dy, width: r.width, height: r.height, right: r.right + o.dx, bottom: r.bottom + o.dy};
+  };
+  for (const d of docs) offsetOf.set(d.doc, d);
+  const all = sel => docs.flatMap(d => [...d.doc.querySelectorAll(sel)]);
+  const visible = el => {
+    const r = rectOf(el);
+    return r.width > 4 && r.height > 4 && r.bottom > 0 && r.top < window.innerHeight && r.right > 0 && r.left < window.innerWidth;
+  };
+  const textOf = el => (el.innerText || el.placeholder || el.getAttribute("aria-label") || el.textContent || "").replace(/\s+/g, " ").trim();
+  const CONTROLS = "button, [role=tab], [role=button], a, label, summary, h1, h2, h3, h4, th, input, textarea, select, legend";
+  const controls = () => all(CONTROLS).filter(visible);
+  const byText = text => {
+    const list = controls();
+    return list.find(el => textOf(el) === text) || list.find(el => textOf(el).startsWith(text)) || list.find(el => textOf(el).includes(text));
+  };
+  const STOP = new Set(["open", "then", "the", "and", "with", "your", "this", "that", "from", "into", "each", "every", "pick", "see", "tab", "its", "for", "one", "any", "you", "what", "who", "how", "out", "are", "can", "get"]);
+  const words = t => t.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(" ").filter(w => w.length > 2 && !STOP.has(w)).map(w => (w.length > 4 ? w.replace(/(ing|ed|es|s)$/, "") : w));
+  const used = new Set();
+  const guess = text => {
+    const want = words(text);
+    let best = null;
+    for (const el of controls()) {
+      const t = textOf(el).toLowerCase();
+      if (!t || t.length > 80 || used.has(el)) continue;
+      const score = want.filter(w => t.includes(w)).length;
+      const r = rectOf(el);
+      // Prefer the tool's own content over the panel's tab bar and header.
+      const s = score + (r.top > 170 ? 0.3 : 0) - (r.width * r.height > 200000 ? 1 : 0);
+      if (score && (!best || s > best.s)) best = {el, s};
+    }
+    return best && best.el;
+  };
+  const pct = (v, of) => Math.round((v / of) * 1000) / 10;
+  return steps.map(({at, t}) => {
+    let el = null;
+    try { el = at ? (isSelector(at) ? all(at).find(visible) : byText(at)) : null; } catch { el = null; }
+    let guessed = null;
+    if (!el) {
+      el = guess(t);
+      if (el) guessed = textOf(el).slice(0, 40) || el.tagName.toLowerCase();
+    }
+    if (!el) return {spot: null};
+    used.add(el);
+    const r = rectOf(el);
+    const pad = 4;
+    const x = Math.max(0, r.left - pad);
+    const y = Math.max(0, r.top - pad);
+    const w = Math.min(window.innerWidth - x, r.width + pad * 2);
+    const hgt = Math.min(window.innerHeight - y, r.height + pad * 2);
+    return {spot: [pct(x, window.innerWidth), pct(y, window.innerHeight), pct(w, window.innerWidth), pct(hgt, window.innerHeight)], guessed};
+  });
+}
+
+// PNG → WebP in the browser (canvas), so no image tools are needed.
+async function toWebp(browser, png) {
+  const page = await browser.newPage();
+  try {
+    const b64 = await page.evaluate(async ([src, width]) => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = width;
+      c.height = Math.round((img.height * width) / img.width);
+      const g = c.getContext("2d");
+      g.imageSmoothingQuality = "high";
+      g.drawImage(img, 0, 0, c.width, c.height);
+      return c.toDataURL("image/webp", 0.74).split(",")[1];
+    }, [`data:image/png;base64,${png.toString("base64")}`, SHOWCASE_WIDTH]);
+    return Buffer.from(b64, "base64");
+  } finally {
+    await page.close();
+  }
+}
+
+async function showcase(browser, only) {
+  const {FEATURES} = await import("../addon/showcase/features.js");
+  const manifestFile = path.join(showcaseDir, "shots.js");
+  let spots = {};
+  // Start from the saved dots, so a feature that fails keeps its last ones.
+  if (fs.existsSync(manifestFile)) {
+    spots = (await import(`../addon/showcase/shots.js?${Date.now()}`)).SHOT_SPOTS || {};
+  }
+  fs.mkdirSync(path.join(showcaseDir, "img"), {recursive: true});
+  const failed = [];
+  for (const f of FEATURES.filter(x => !only.length || only.includes(x.id))) {
+    const {context, page} = await newPage(browser);
+    try {
+      await fetch(`${BASE_URL}/mock-release?reset=1`).catch(() => {});
+      if (SHOTS[f.shot]) {
+        await page.goto(PANEL);
+        await page.waitForSelector("[role=tab]", {timeout: 15000});
+        await page.addStyleTag({content: "#fake-record { display: none !important; }"});
+        await wait(page, 800);
+        await SHOTS[f.shot](page);
+      } else if (PAGES[f.shot]) {
+        await PAGES[f.shot](page);
+      } else {
+        throw new Error(`no shot named ${f.shot}`);
+      }
+      if (process.env.SHOWCASE_PROBE) {
+        // Dev aid: the visible controls, to pick a step's `at`.
+        const found = await page.evaluate(() => [...document.querySelectorAll("button, [role=tab], a, label, h1, h2, h3, h4, th, input, textarea, select, summary, table, [class*=row]")]
+          .filter(el => { const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 && r.top < innerHeight && r.bottom > 0; })
+          .map(el => `${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}${el.className && typeof el.className === "string" ? "." + el.className.trim().split(/\s+/)[0] : ""} ${(el.innerText || el.placeholder || el.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().slice(0, 40)} @${Math.round(el.getBoundingClientRect().top)}`));
+        console.log(`--- ${f.id}\n${[...new Set(found)].join("\n")}`);
+      }
+      const measured = await page.evaluate(measureSpots, f.steps.map(s => ({at: s.at || null, t: s.t})));
+      const png = await page.screenshot({animations: "disabled", caret: "hide"});
+      fs.writeFileSync(path.join(showcaseDir, "img", `${f.id}.webp`), await toWebp(browser, png));
+      spots[f.id] = measured.map(m => m.spot);
+      const notes = measured.map((m, i) => (!m.spot ? `step ${i + 1}: nothing found` : m.guessed ? `step ${i + 1} → "${m.guessed}"` : "")).filter(Boolean);
+      console.log(`ok      ${f.id}${notes.length ? `  (${notes.join("; ")})` : ""}`);
+    } catch (e) {
+      failed.push(f.id);
+      console.log(`FAILED  ${f.id}: ${String(e.message || e).split("\n")[0]}`);
+    } finally {
+      await context.close();
+    }
+  }
+  const body = Object.keys(spots).sort().map(k => `  ${JSON.stringify(k)}: ${JSON.stringify(spots[k])}`).join(",\n");
+  fs.writeFileSync(manifestFile,
+    "// Generated by `npm run readme-shots -- --showcase`: where each step's control\n" +
+    "// is on the feature's picture, as [x%, y%, width%, height%] (null: nothing found).\n" +
+    `export const SHOT_SPOTS = {\n${body}\n};\n`);
+  console.log(failed.length ? `${failed.length} feature(s) need a look: ${failed.join(", ")}` : "Saved the showcase pictures to addon/showcase/img");
+  return failed;
+}
+
 async function main() {
-  const only = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const only = args.filter(a => !a.startsWith("--"));
+  if (args.includes("--showcase")) {
+    const {chromium} = await import("playwright-core");
+    const browser = await chromium.launch({channel: process.env.BROWSER_CHANNEL || "msedge"});
+    try {
+      process.exitCode = (await showcase(browser, only)).length ? 1 : 0;
+    } finally {
+      await browser.close();
+    }
+    return;
+  }
   const names = [...Object.keys(SHOTS), ...Object.keys(PAGES)].filter(n => !only.length || only.includes(n));
   const {chromium} = await import("playwright-core");
   const browser = await chromium.launch({channel: process.env.BROWSER_CHANNEL || "msedge"});

@@ -70,6 +70,16 @@ export const SETTINGS_TOUR = {
 // Highlights per release, shown once after an update (newest first).
 export const RELEASE_NOTES = [
   {
+    version: "2.4.2",
+    title: "What's new in SaralForce 2.4.2",
+    items: [
+      "AI Builder (Builder → ✨ AI Builder): describe a report, dashboard, list view or report folder in plain words; it asks a few questions, previews it and builds it after you confirm. Your conversation is kept when you switch tabs or reload, and a Fix it button sits next to every problem.",
+      "OmniStudio tab: every Data Mapper with its mappings, formulas, Used by, checks and a compare across orgs.",
+      "AI usage & cost (Settings): tokens and an estimated cost per day, feature and model, plus Lean mode, reuse of identical answers and a heads-up before big requests.",
+      "Explore features (Settings): every tool with a picture, how-to steps and Try it, by role or by what you want to do. Also from ? → What can SaralForce do?"
+    ]
+  },
+  {
     version: "2.4.1",
     title: "What's new in SaralForce 2.4.1",
     items: [

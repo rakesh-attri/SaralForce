@@ -75,6 +75,18 @@ Design a custom object by describing it in plain English, then deploy it.
 
 ---
 
+### AI Builder ✨
+
+A tab next to the Object Builder (**Builder** → **✨ AI Builder**). Describe what you want in plain words.
+
+| Step | Details |
+|---|---|
+| Understand | It names what it understood ("A report"); several things in one request become steps you create or skip one by one. |
+| Questions | At most a few at a time, with quick answers and **Use your best guess** (anything skipped uses it). |
+| Kinds | **Report** (type, format, columns, filters, scope, date range, grouping, chart, folder), **report folder & sharing**, **dashboard** from reports, **list view**. Custom object, validation rule, Apex, trigger, LWC and SOQL requests open the builder that already does them, with the request filled in. |
+| Preview | A plain summary, **Edit** and **Change with AI**; a report runs once without saving and shows its first rows. Record data from previews never goes to the AI. |
+| Create | Only after you confirm; then **Open ↗**, **Undo** (while the panel is open) and **Build something related**. Recent builds are listed on the start screen. |
+
 ## 3. Records
 
 Open the record (or list) you are looking at in Salesforce, inside the panel.
@@ -488,7 +500,7 @@ For someone who just joined: what the business does, how its records move throug
 
 ## 14. OmniStudio 👁
 
-A tab of its own (next to Metadata) for **standard OmniStudio** (the Salesforce-native runtime). Read-only: it never runs or changes a component. The Vlocity managed package isn't read yet. **Not released yet:** the tab is hidden; developers can turn it on with `localStorage.setItem("sfoc_omni_preview", "1")` in the panel, then reopen it.
+A tab of its own (next to Metadata) for **standard OmniStudio** (the Salesforce-native runtime). Read-only: it never runs or changes a component. The Vlocity managed package isn't read yet.
 
 | You can | Details |
 |---|---|
@@ -610,12 +622,16 @@ Sandbox manager, run from **production** (sign in to it in this browser as an ad
 
 | Setting | Details |
 |---|---|
+| **What can SaralForce do?** | The **Explore features** page of Settings, next to the **Settings** page (Settings opens on it right after install; the panel's **?** → **What can SaralForce do?** opens it too). Pick who you are — **Admin**, **Developer**, **Release manager**, **Business analyst** — or search **I want to…** ("compare two profiles", "find unused fields"). Each tile opens a spotlight: a screenshot where each of its three how-to steps has a number on the control it talks about, and the step you point at (or the next one, every few seconds) is boxed and the rest dimmed, and **Try it in your org ↗** when Settings was opened from the panel (it opens SaralForce on that tool). Explored features get a ✓ and a ring counts them. **Set up AI in 4 steps** starts the AI setup tour. |
 | Providers | **Free (test)**, **OpenAI**, **Anthropic Claude**, **Google Gemini**, **OpenRouter**, any **OpenAI-compatible** endpoint. |
 | **Free (test)** | Try the ✨ features with no key and no model to pick. Requests go to free public OpenAI-compatible endpoints — **LLM7** (`api.llm7.io`), then **Pollinations** (`text.pollinations.ai`), then **Cehpoint** (`ai-api.cehpoint.co.in`) — and move to the next one automatically when one errors, times out or hits its rate limit (a failing endpoint rests for a minute; the one that last worked goes first). It never switches after a reply has started streaming, after a cancel, or when a reply was cut off. **Save settings** asks for access to all three hosts at once; **Test connection** tries each and shows which answered and how fast. The AI usage note names the endpoint that answered. For testing only: these are third-party services, so prompts (SOQL, metadata, log excerpts) go to them — use your own key for real org data. |
 | AI is optional | The Settings page opens with a note: every core tool works with just your Salesforce login; AI only adds the ✨ helpers. The AI assistant card shows **Ready** or **Not set up**. |
 | Key & model | Pick a provider tile, paste your API key (**Get a key ↗** links to the provider), pick a model; **Refresh list** loads the models your key can use. **Save settings**, **Test connection**, **Remove key**. |
 | Without a key | Everything except ✨ features works. |
-| **AI usage** | After every ✨ request a small note fades in for a few seconds (hover keeps it) with the tokens used — input, output, total — and the time. Click it, or **?** → **AI usage**, for every call of this session with the exact input (system and user messages) and output, copyable, plus today and all-time token totals. The text is kept only until the panel is closed; totals are numbers only. Turn the note off in Settings → Preferences. Tokens marked ≈ are estimated when a provider reports none. |
+| **AI usage** | After every ✨ request a small note fades in for a few seconds (hover keeps it) with the tokens used — input, output, cached, total — and the time. Click it, or **?** → **AI usage**, for every call of this session with the exact input (system and user messages) and output, copyable. The text is kept only until the panel is closed. Turn the note off in Settings → Preferences. Tokens marked ≈ are estimated when a provider reports none. |
+| **AI usage & cost** | Settings card (also **?** → **AI usage** → **Totals & cost**): tokens and an estimated cost for today, 7 days, 30 days and all time; average tokens per request and the share of input read from the provider's cache; a 30-day bar chart (hover a day, or open it as a table); where the tokens go by feature; a by-model table (calls, input, cached, output, cost); and **Ways to save** tips from your own numbers (for example: one feature uses most tokens → Lean mode; a cheaper model of the same provider would cost a fraction). Day-by-day numbers are kept for 90 days; only numbers are saved, never what was sent. |
+| Cost estimate | From each provider's list price per million tokens (input, cached input, output; dated price changes included), checked on the date shown on the card. Free (test) is free; models with no published price show "no price" until you set **Your price for <model>** (empty fields keep the list price). |
+| Token savers | **Prompt caching** is automatic: long Claude instructions are marked for Claude's cache (repeats cost a tenth); OpenAI and Gemini cache repeated prompt starts themselves. **Reuse identical answers** (on by default): the exact same request in the same panel within 30 minutes shows the earlier answer for 0 tokens. **Lean mode** (off by default): shorter context (debug-log excerpts halved) and shorter answers. **Ask before big requests**: over the limit you set (default 20,000 input tokens; 0 = never) SaralForce shows the size and estimated cost and waits for **Send**. |
 | Preferences | Success celebration animation; open the Inspector in a new tab (switch). |
 | Tours | Each tour shows automatically only once; replay any of them from **?**. |
 
