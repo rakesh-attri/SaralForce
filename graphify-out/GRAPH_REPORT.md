@@ -1,7 +1,7 @@
 # Graph Report - sf-object-creator  (2026-11-27)
 
 ## Corpus Check
-- 275 files · ~415,572 words
+- 275 files · ~415,580 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 8 file(s) not represented in the graph (top: .css 4, (none) 3, .csv 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `ea902fb5`
+- Built from commit: `171abbec`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -125,7 +125,7 @@
 7. `queryAll()` - 45 edges
 8. `confirmDialog()` - 45 edges
 9. `downloadText()` - 44 edges
-10. `FFBadge()` - 41 edges
+10. `CompareView()` - 41 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `No analytics, no backend, no data sharing` --semantically_similar_to--> `Safety, privacy and limits`  [INFERRED] [semantically similar]
@@ -136,12 +136,12 @@
   test/unit/compare-indent.test.js → addon/core/deploy.js
 - `docs/FEATURES.md` --references--> `Getting around (launcher, tool bar, tours)`  [EXTRACTED]
   README.md → docs/FEATURES.md
-- `applyZip()` --calls--> `pathToComponent()`  [EXTRACTED]
+- `applyZip()` --calls--> `assembleParentFile()`  [EXTRACTED]
   scripts/mock-release.js → addon/core/deploy.js
 
 ## Import Cycles
-- 2-file cycle: `addon/inspector/tabs/metadata-new.js -> addon/inspector/tabs/metadata-views.js -> addon/inspector/tabs/metadata-new.js`
 - 2-file cycle: `addon/inspector.js -> addon/utils.js -> addon/inspector.js`
+- 2-file cycle: `addon/inspector/tabs/metadata-new.js -> addon/inspector/tabs/metadata-views.js -> addon/inspector/tabs/metadata-new.js`
 
 ## Hyperedges (group relationships)
 - **v2.0 phased plan** — docs_v2_plan_phase0, docs_v2_plan_phase1, docs_v2_plan_phase2, docs_v2_plan_phase3, docs_v2_plan_phase4 [EXTRACTED 0.95]
@@ -548,16 +548,16 @@ Nodes (3): permSetDisplayName(), summarizeRiskyAccess(), userPermSources()
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Architecture layout` connect `inspector-panel.js` to `ai-fallback.test.js`, `object-creator.js`, `background.js`, `SaralForce browser extension`, `llm-service.js`, `button.js`, `manifest.json`, `inspector.js`?**
-  _High betweenness centrality (0.084) - this node is a cross-community bridge._
+  _High betweenness centrality (0.076) - this node is a cross-community bridge._
 - **Are the 11 inferred relationships involving `DeployView()` (e.g. with `bytesToText()` and `FFBadge()`) actually correct?**
   _`DeployView()` has 11 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `RFC-4180`, `sessionError`, `Access (Compare, Sharing, Risky, Approvals)` to the rest of the system?**
   _44 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `release-sandboxes.js` be split into smaller, more focused modules?**
   _Cohesion score 0.05711318795430945 - nodes in this community are weakly interconnected._
-- **Why does `SaralForce browser extension` connect `SaralForce browser extension` to `llm-service.js`, `docs/FEATURES.md`, `inspector-panel.js`?**
-  _High betweenness centrality (0.028) - this node is a cross-community bridge._
+- **Why does `hasValidConfig()` connect `hasValidConfig` to `object-creator.js`, `App`, `release-ui.js`, `records.js`, `tabs/soql.js`, `metadata-views.js`, `llm-service.js`, `log-profile.js`, `flow-story.js`, `logs.js`, `tabs/org-guide.js`, `llm.js`, `ai.js`, `tabs/access.js`, `tabs/metadata.js`, `ai-builder-ui.js`, `metadata-new.js`, `metadata-quality.js`, `OptionsApp`, `theme.js`?**
+  _High betweenness centrality (0.030) - this node is a cross-community bridge._
 - **Should `deploy.js` be split into smaller, more focused modules?**
   _Cohesion score 0.053830227743271224 - nodes in this community are weakly interconnected._
-- **Why does `smoke.html (test harness with fake Salesforce record and chrome.* shim)` connect `object-creator.js` to `mock-github.js`, `button.js`?**
-  _High betweenness centrality (0.025) - this node is a cross-community bridge._
+- **Why does `SaralForce browser extension` connect `SaralForce browser extension` to `llm-service.js`, `docs/FEATURES.md`, `inspector-panel.js`?**
+  _High betweenness centrality (0.028) - this node is a cross-community bridge._

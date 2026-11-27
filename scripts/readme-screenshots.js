@@ -373,10 +373,11 @@ async function newPage(browser) {
 }
 
 // ── --showcase: the Settings feature gallery ─────────────────────────────
-// Same shots, saved as 960px WebP in addon/showcase/img/<feature id>.webp,
+// Same shots, saved as 800px WebP (quality 0.6) in addon/showcase/img/<feature id>.webp,
 // plus where each step's control is on the picture (addon/showcase/shots.js).
 const showcaseDir = path.join(root, "addon", "showcase");
-const SHOWCASE_WIDTH = 960;
+const SHOWCASE_WIDTH = 800;
+const SHOWCASE_QUALITY = 0.6;
 
 // Each step's control as [x, y, w, h] in % of the window. A step with no `at`,
 // or whose `at` isn't on screen, gets the visible control whose text best
@@ -454,7 +455,7 @@ function measureSpots(steps) {
 async function toWebp(browser, png) {
   const page = await browser.newPage();
   try {
-    const b64 = await page.evaluate(async ([src, width]) => {
+    const b64 = await page.evaluate(async ([src, width, quality]) => {
       const img = new Image();
       img.src = src;
       await img.decode();
@@ -464,8 +465,8 @@ async function toWebp(browser, png) {
       const g = c.getContext("2d");
       g.imageSmoothingQuality = "high";
       g.drawImage(img, 0, 0, c.width, c.height);
-      return c.toDataURL("image/webp", 0.74).split(",")[1];
-    }, [`data:image/png;base64,${png.toString("base64")}`, SHOWCASE_WIDTH]);
+      return c.toDataURL("image/webp", quality).split(",")[1];
+    }, [`data:image/png;base64,${png.toString("base64")}`, SHOWCASE_WIDTH, SHOWCASE_QUALITY]);
     return Buffer.from(b64, "base64");
   } finally {
     await page.close();

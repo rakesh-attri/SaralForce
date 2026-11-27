@@ -900,9 +900,9 @@
     "semantic_hash": "a5c89686bcc112e96c4e5eb9e423337f"
   },
   "addon/manifest.json": {
-    "mtime": 1795707652.8486671,
-    "seen": 1795745929.2671928,
-    "ast_hash": "787792a9f915a9c8eb8f0c78218fa8a6",
+    "mtime": 1795766655.5893984,
+    "seen": 1795766701.5103252,
+    "ast_hash": "5a993492030beeaeccb62e2f5be01158",
     "semantic_hash": ""
   },
   "addon/object-creator.js": {
@@ -966,9 +966,9 @@
     "semantic_hash": "a2453dddae737fe31557b1edfdae9653"
   },
   "addon/ui/tour-content.js": {
-    "mtime": 1795707652.8506875,
-    "seen": 1795745929.2672193,
-    "ast_hash": "85e3e342785b20732888c1c8f1262d00",
+    "mtime": 1795766655.5893984,
+    "seen": 1795766701.5103965,
+    "ast_hash": "3384519f8ba9d4c60cbc6e1cd7617011",
     "semantic_hash": ""
   },
   "addon/ui/tour-runner.js": {
@@ -996,9 +996,9 @@
     "semantic_hash": "847dc5e54c7da62151f88f51bce0d4ea"
   },
   "package.json": {
-    "mtime": 1795707652.8486671,
-    "seen": 1795745929.2672327,
-    "ast_hash": "98b38a0c6a5dc12449af683e950ddc43",
+    "mtime": 1795766655.5893984,
+    "seen": 1795766701.5104356,
+    "ast_hash": "6d2725f545fe52c6740922b2a416a7f6",
     "semantic_hash": ""
   },
   "scripts/copy-react.cjs": {
@@ -1470,9 +1470,9 @@
     "semantic_hash": "6b142fa048d17ddc640859c3128de6a3"
   },
   "README.md": {
-    "mtime": 1795763133.3938985,
-    "seen": 1795763199.2109222,
-    "ast_hash": "2f886bd6d2db51c30bd00c7b8aade4b0",
+    "mtime": 1795766655.591152,
+    "seen": 1795766701.5108812,
+    "ast_hash": "c01ab392bad42fb184c4369ff69cc556",
     "semantic_hash": ""
   },
   "THIRD-PARTY-NOTICES.md": {
@@ -1578,9 +1578,9 @@
     "semantic_hash": ""
   },
   "addon/builder/ai-builder-ui.js": {
-    "mtime": 1795745875.3643272,
-    "seen": 1795745929.26687,
-    "ast_hash": "87544903540443eefd5a9a8263e32b65",
+    "mtime": 1795766439.8876905,
+    "seen": 1795766701.5094752,
+    "ast_hash": "59730cf38a37d1e9502c91b08a6ad9a3",
     "semantic_hash": ""
   },
   "addon/core/ai-builder/engine.js": {
@@ -1620,15 +1620,15 @@
     "semantic_hash": ""
   },
   "addon/core/ai-builder/kinds/report.js": {
-    "mtime": 1795745588.6373549,
-    "seen": 1795745929.2669046,
-    "ast_hash": "c16c66d82637732ff599004404773c7e",
+    "mtime": 1795766570.616359,
+    "seen": 1795766701.5095685,
+    "ast_hash": "d5be3255bb7ae28a0aba9e2f8d51bdb5",
     "semantic_hash": ""
   },
   "addon/core/ai-builder/report-spec.js": {
-    "mtime": 1795745588.5976136,
-    "seen": 1795745929.2669063,
-    "ast_hash": "5486af8350c8271e662766d0e67d3483",
+    "mtime": 1795766297.3735888,
+    "seen": 1795766701.509574,
+    "ast_hash": "c1c6e781e737ce61a6e380fc5a4b2e4f",
     "semantic_hash": ""
   },
   "addon/core/ai-pricing.js": {
@@ -1656,9 +1656,9 @@
     "semantic_hash": ""
   },
   "addon/showcase/features.js": {
-    "mtime": 1795762821.0494864,
-    "seen": 1795763199.210599,
-    "ast_hash": "68ca9f8023f8a98c804fbc663ac4b583",
+    "mtime": 1795766411.1659093,
+    "seen": 1795766701.5103498,
+    "ast_hash": "75d244f126e8677b5a6d842b9c12c434",
     "semantic_hash": ""
   },
   "addon/showcase/shots.js": {
@@ -1668,9 +1668,9 @@
     "semantic_hash": ""
   },
   "addon/ui/showcase.js": {
-    "mtime": 1795763005.7118123,
-    "seen": 1795763199.2106266,
-    "ast_hash": "fb543505f94980e55e09116101fee6a6",
+    "mtime": 1795766411.1659093,
+    "seen": 1795766701.5103915,
+    "ast_hash": "c13f40af2765a03f2fd2f5300574eded",
     "semantic_hash": ""
   },
   "addon/ui/usage-dashboard.js": {
@@ -1953,6 +1953,18 @@
     "mtime": 1795762902.7518082,
     "seen": 1795763199.2110884,
     "ast_hash": "37ec2976d0bccb0d63ec822073ac1980",
+    "semantic_hash": ""
+  },
+  "addon/builder/ai-builder-session.js": {
+    "mtime": 1795766439.8876905,
+    "seen": 1795766701.5094664,
+    "ast_hash": "8b7bc20af319a4236b986863490c2037",
+    "semantic_hash": ""
+  },
+  "test/unit/ai-builder-fixes.test.js": {
+    "mtime": 1795766572.189464,
+    "seen": 1795766701.5105088,
+    "ast_hash": "35306acf741b811a6c3e02f068725433",
     "semantic_hash": ""
   },
   "package-lock.json": {

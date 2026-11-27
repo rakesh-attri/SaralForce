@@ -4776,11 +4776,11 @@ html.dark .user-info, html[data-theme="dark"] .user-info {
 }
 
 /* Chat canvas: futuristic dark cybernetic environment, full cover.
-   Drop addon/mascot-bg-dark.jpg (wolf in Trailblazer hoodie on tech pedestal)
+   addon/mascot-bg-dark.webp (wolf in Trailblazer hoodie on tech pedestal; 1600px WebP)
    next to this CSS — first layer uses it, watermark + gradients stay as fallback. */
 html.dark .chat-messages, html[data-theme="dark"] .chat-messages {
   background:
-    url("mascot-bg-dark.jpg") center center / cover no-repeat,
+    url("mascot-bg-dark.webp") center center / cover no-repeat,
     url("mascot-watermark.webp") center center / 340px auto no-repeat,
     radial-gradient(760px 340px at 6% -4%, rgba(56, 189, 248, 0.22), transparent 65%),
     radial-gradient(700px 360px at 97% 4%, rgba(167, 139, 250, 0.20), transparent 62%),
