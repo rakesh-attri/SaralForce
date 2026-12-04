@@ -1,28 +1,43 @@
 import {LLM_PROVIDERS, getSavedConfig, saveConfig, getCelebrateVariant, setCelebrateVariant, getLLMProvider, getFreeProvider, FREE_ENDPOINTS, providerPermissionOrigins, checkProviderNetworkAccess, validateBaseUrl, getModelOptions, setCachedModels, hasValidConfig} from "./llm/llm-service.js";
 
-import {initSettings} from "./core/storage.js";
+import {initSettings, getSetting, setSetting} from "./core/storage.js";
 import {showUsageToast, setShowUsageToast} from "./core/ai-usage.js";
 import {openInspectorInNewTab, setOpenInspectorInNewTab} from "./core/preferences.js";
 import {startTour} from "./ui/tour.js";
 import {SETTINGS_TOUR} from "./ui/tour-content.js";
 import {GitHubCard} from "./ui/github-settings.js";
-import {shouldAutoStart, markTourDone} from "./core/tours.js";
+import {AiUsageCard} from "./ui/usage-settings.js";
+import {Showcase, SHOWCASE_KEY, FEATURE_COUNT} from "./ui/showcase.js";
+
+// Which page of Settings opens: "Explore features" right after install (or
+// from the panel's ? → What can SaralForce do?), the settings after that.
+function initialPage() {
+  if (location.hash === "#features") return "features";
+  if (location.hash === "#settings") return "settings";
+  const st = getSetting(SHOWCASE_KEY, null);
+  return st && st.visited ? "settings" : "features";
+}
+import {markTourDone} from "./core/tours.js";
 
 let h = React.createElement;
 
 
 const MODEL_DESCRIPTIONS = {
   // OpenAI
-  "gpt-5.6-sol": "Flagship - Best for complex workflows, coding, science",
-  "gpt-5.6-terra": "Balanced - Everyday work, intelligence + cost efficient",
-  "gpt-5.6-luna": "Cost-efficient - Fast responses, high-volume workloads",
-  "gpt-5.5-instant": "Default ChatGPT model - Everyday tasks, writing",
-  "gpt-5.5-pro": "High-end reasoning - Deep analysis, complex programming",
-  "gpt-5.4": "Advanced reasoning - Precise problem solving",
-  "gpt-5.4-mini": "Efficiency - Coding, subagents, task assistance",
-  "gpt-5.4-nano": "Ultra-efficient - Classification, data extraction",
-  "gpt-4o": "Previous gen multimodal - Text, image, audio",
-  "gpt-4o-mini": "Previous gen efficient - Budget-friendly",
+  "gpt-6.2-sol": "Recommended - Balances intelligence and cost",
+  "gpt-6.2-astra": "Flagship - Complex reasoning and coding",
+  "gpt-6.1-terra": "Fast and efficient - Visual reasoning, natural writing",
+  "gpt-6-luna": "Lowest cost - High-volume, everyday tasks",
+  "gpt-6.1-sol": "Previous Sol",
+  "gpt-6-astra": "Previous Astra",
+  "gpt-6-sol": "Older Sol",
+  "gpt-5.6-sol": "GPT-5.6 flagship",
+  "gpt-5.6-terra": "GPT-5.6 balanced",
+  "gpt-5.6-luna": "GPT-5.6 cost-efficient",
+  "gpt-5.5": "GPT-5.5",
+  "gpt-5.5-pro": "GPT-5.5 Pro - Deep analysis (expensive)",
+  "gpt-5.4": "GPT-5.4",
+  "gpt-5.4-mini": "GPT-5.4 mini - Efficient",
   // Claude
   "claude-sonnet-5-5": "Recommended - Speed and intelligence for everyday work",
   "claude-opus-5-5": "Most capable Opus - Complex reasoning and coding",
@@ -34,11 +49,12 @@ const MODEL_DESCRIPTIONS = {
   "claude-opus-4-8": "Older Opus",
   "claude-haiku-4-5": "Older Haiku",
   // Gemini
-  "gemini-4-argon": "Flagship reasoning - 1M context, deep multi-step work",
+  "gemini-4-argon": "Recommended - Gemini 4 intelligence, faster and fewer tokens",
+  "gemini-4-carbon": "Most capable - Complex engineering, deep reasoning, agents",
+  "gemini-4-neon": "Frontier speed - Engineering, knowledge work, science",
+  "gemini-4-hydrogen": "Everyday - Fast, efficient coding and agent work",
   "gemini-3.8-flash": "Workhorse Flash - Long-horizon coding and agents",
-  "gemini-3.7-flash": "Everyday driver - Strong software engineering",
   "gemini-3.6-flash": "Balanced Flash - Coding and multimodal, efficient",
-  "gemini-3.5-flash": "Fast Flash - Speed and price-performance",
   "gemini-3.5-flash-lite": "Cost-effective - High-throughput, low-latency",
   "gemini-3.1-pro-preview": "Pro tier - Software engineering, agentic workflows",
   "gemini-3.1-flash-lite": "Budget Flash - Most cost-efficient Gemini model"
@@ -99,15 +115,17 @@ class OptionsApp extends React.Component {
       modelsMessage: "",
       keyCleared: false,
       showUsage: showUsageToast(),
+      page: initialPage(),
       testTokens: null
     };
   }
 
   componentDidMount() {
-    // First visit (normally right after install): a short setup tour.
-    if (shouldAutoStart(SETTINGS_TOUR.id)) {
-      setTimeout(() => startTour(SETTINGS_TOUR).then(() => markTourDone(SETTINGS_TOUR.id)), 500);
-    }
+    // First visit (normally right after install) opens on the feature gallery;
+    // the AI setup tour starts from its "Set up AI in 4 steps" link instead of
+    // covering it.
+    // Right after install the page opens on Explore features; later visits on Settings.
+    if (this.state.page === "features") setSetting(SHOWCASE_KEY, {...(getSetting(SHOWCASE_KEY, null) || {}), visited: 1});
     this.loadAppVersion();
     this.refreshPermStatus();
   }
@@ -300,6 +318,24 @@ class OptionsApp extends React.Component {
     setTimeout(() => this.setState({keyCleared: false}), 2500);
   }
 
+  setPage(page, then) {
+    if (page === "features") setSetting(SHOWCASE_KEY, {...(getSetting(SHOWCASE_KEY, null) || {}), visited: 1});
+    try { history.replaceState(null, "", `${location.pathname}${location.search}#${page}`); } catch (e) { /* file: or sandboxed */ }
+    this.setState({page}, () => {
+      window.scrollTo(0, 0);
+      if (then) setTimeout(then, 50);
+    });
+  }
+
+  // Settings → a control on the settings page (from the gallery's "Show me").
+  showSetting(selector, startSetupTour) {
+    this.setPage("settings", () => {
+      const el = selector && document.querySelector(selector);
+      if (el) el.scrollIntoView({block: "center"});
+      if (startSetupTour) setTimeout(() => startTour(SETTINGS_TOUR).then(() => markTourDone(SETTINGS_TOUR.id)), 300);
+    });
+  }
+
   render() {
     const {provider, apiKey, model, baseUrl, celebrate, showApiKey, saved, testStatus, testMessage, modelOptions, modelsStatus, modelsMessage} = this.state;
     const providerDef = this.getProviderDef();
@@ -313,11 +349,24 @@ class OptionsApp extends React.Component {
           h("a", {className: "opt-brand", href: "https://rakesh-attri.github.io/SaralForce/", target: "_blank", rel: "noopener noreferrer", title: "SaralForce website"},
             h("img", {className: "opt-logo", src: "logo-full.png", alt: "SaralForce"})),
           h("div", {className: "opt-hero-text"},
-            h("h1", null, "Settings"),
-            h("p", null, "Set up the optional AI assistant and a few preferences.")),
-          this.state.appVersion && h("span", {className: "opt-version"}, `v${this.state.appVersion}`))),
+            h("h1", null, this.state.page === "features" ? "What can SaralForce do?" : "Settings"),
+            h("p", null, this.state.page === "features"
+              ? "Every tool, with a picture and how to use it. Pick your role or search for what you want to do."
+              : "Set up the optional AI assistant and a few preferences.")),
+          this.state.appVersion && h("span", {className: "opt-version"}, `v${this.state.appVersion}`)),
+        h("nav", {className: "opt-tabs", role: "tablist", "aria-label": "Settings pages"},
+          [["settings", "⚙️", "Settings"], ["features", "🧭", `Explore features · ${FEATURE_COUNT}`]].map(([id, icon, label]) =>
+            h("button", {
+              key: id, role: "tab", id: `opt-tab-${id}`, "aria-selected": this.state.page === id,
+              className: "opt-tab" + (this.state.page === id ? " on" : ""), onClick: () => this.setPage(id)
+            }, h("span", {"aria-hidden": "true"}, icon), " ", label)))),
 
-      h("main", {className: "opt-main"},
+      this.state.page === "features" ? h("main", {className: "opt-main opt-main-wide"},
+        h(Showcase, {
+          host: this.props.sfHost,
+          onSetupAi: () => this.showSetting("#provider", true),
+          onShowSetting: sel => this.showSetting(sel)
+        })) : h("main", {className: "opt-main"},
         // ── AI is optional ──
         h("section", {className: "opt-note", "aria-labelledby": "opt-note-h"},
           h("div", {className: "opt-note-ico", "aria-hidden": "true"}, "💡"),
@@ -439,7 +488,7 @@ class OptionsApp extends React.Component {
             }, modelsMessage),
             h("p", {className: "opt-help"},
               provider === "openrouter"
-                ? "Use an OpenRouter model ID (vendor/model), e.g. openai/gpt-4o-mini or anthropic/claude-sonnet-5-5."
+                ? "Use an OpenRouter model ID (vendor/model), e.g. openai/gpt-6-luna or anthropic/claude-sonnet-5.5."
                 : "Pick a suggestion or type any model ID. Refresh list shows the models your key can use.")),
 
           h("div", {className: "opt-actions", "data-tour": "settings-actions"},
@@ -478,6 +527,9 @@ class OptionsApp extends React.Component {
           this.state.permMissing && !this.state.permDenied && h("div", {className: "opt-alert warn"},
             h("span", null, `To use this provider, SaralForce needs permission to reach ${this.state.permHost}. Chrome asks when you save — or allow it now.`),
             h("button", {className: "opt-btn opt-btn-small", onClick: () => this.grantPermission()}, "Allow access"))),
+
+        // ── AI usage & cost ──
+        h(AiUsageCard, null),
 
         // ── Preferences ──
         h("section", {className: "opt-card"},
@@ -539,8 +591,9 @@ class OptionsApp extends React.Component {
               "Metadata", "Org Info", "App tabs", "Code coverage", "✨ AI Object Builder"].map(t =>
               h("span", {key: t, className: "opt-chip" + (t.startsWith("✨") ? " ai" : "")}, t))),
           h("p", null,
-            "Privacy: org data travels only between your browser and Salesforce. When you use an ✨ feature, only the " +
-            "text you type and the minimal schema it needs go to the AI provider you chose."),
+            "Privacy: org data travels only between your browser and Salesforce. When you use an ✨ feature, what that " +
+            "feature needs goes to the AI provider you chose: your text, plus schema, log excerpts, error messages or " +
+            "metadata summaries depending on the feature. Free (test) sends it to public third-party services."),
           h("p", {className: "opt-foot"},
             h("a", {href: "https://rakesh-attri.github.io/SaralForce/privacy.html", target: "_blank", rel: "noopener noreferrer"}, "Privacy Policy"),
             " · ",

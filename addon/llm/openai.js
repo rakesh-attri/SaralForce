@@ -2,7 +2,7 @@ import {usageFromOpenAI} from "../core/ai-usage.js";
 import {sseData, parseChunk, truncatedError, blockedError, streamError} from "./stream.js";
 
 const API_BASE = "https://api.openai.com/v1";
-export const OPENAI_DEFAULT_MODEL = "gpt-5.6-terra";
+export const OPENAI_DEFAULT_MODEL = "gpt-6.2-sol";
 
 // GPT-5.x reasoning models reject a custom temperature and the legacy
 // max_tokens field; max_completion_tokens covers reasoning plus answer

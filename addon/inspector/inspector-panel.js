@@ -13,6 +13,9 @@ import {LogsTab} from "./tabs/logs.js";
 import {CoverageTab} from "./tabs/coverage.js";
 import {AccessTab} from "./tabs/access.js";
 import {MetadataTab} from "./tabs/metadata.js";
+// OmniStudio tab is built but hidden until its release (see the dev preview
+// switch below the registry).
+import {OmniStudioTab} from "./tabs/omnistudio.js";
 import {ApiTab} from "./tabs/api.js";
 import {ReleaseTab} from "./tabs/release.js";
 import {metadataTargetFromUrl} from "./shared/inspector-tab.js";
@@ -34,14 +37,23 @@ export const INSPECTOR_TABS = [
   {id: "coverage", label: "Code Coverage", icon: "</>", component: CoverageTab},
   {id: "access", label: "Access", icon: "🛡️", component: AccessTab},
   {id: "metadata", label: "Metadata", icon: "🧩", component: MetadataTab},
+  // (OmniStudio tab entry: id "omni", component OmniStudioTab, goes here when released.)
   {id: "org", label: "Org Info", icon: "🏢", component: OrgTab},
   {id: "apptabs", label: "App Tab Manager", icon: "📑", component: AppTabManager},
   {id: "release", label: "SandShift", icon: "🚀", component: ReleaseTab}
 ];
 
+// Dev preview of the unreleased OmniStudio tab, off for everyone else:
+// localStorage.setItem("sfoc_omni_preview", "1") in the panel, then reopen it.
+try {
+  if (globalThis.localStorage && globalThis.localStorage.getItem("sfoc_omni_preview") === "1") {
+    INSPECTOR_TABS.splice(INSPECTOR_TABS.findIndex(t => t.id === "metadata") + 1, 0, {id: "omni", label: "OmniStudio", icon: "🔀", component: OmniStudioTab});
+  }
+} catch (e) { /* storage blocked: tab stays hidden */ }
+
 // Second row of the tab bar: admin tools. Code Coverage sits on the first
 // row, after Users.
-const TAB_ROW2 = new Set(["access", "metadata", "org", "apptabs", "release"]);
+const TAB_ROW2 = new Set(["access", "metadata", "omni", "org", "apptabs", "release"]);
 
 // Shown when Salesforce says the session expired and logging in again
 // hasn't been picked up yet. Reconnect re-reads the session (also on its
@@ -108,6 +120,11 @@ export function InspectorPanel() {
     if (ffHasAppTabPrefill()) setTab("apptabs");
     // Metadata "Full screen" opens this tab straight on the Metadata tool.
     else if (metadataTargetFromUrl()) setTab("metadata");
+    // Settings → "What can SaralForce do?" → Try it: open on that tool.
+    else {
+      const want = new URLSearchParams(location.search).get("openTab");
+      if (want && INSPECTOR_TABS.some(t => t.id === want)) setTab(want);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const tabs = INSPECTOR_TABS;

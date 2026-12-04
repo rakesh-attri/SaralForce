@@ -50,6 +50,13 @@ function useFfSession(scope, key, initial) {
   return [val, setVal];
 }
 
+// Sets a session value before its tool mounts (AI Builder hand-offs: the
+// SOQL query, the Metadata kind, the Inspector tab to open).
+export function ffSetSession(scope, key, value) {
+  if (!ffLive[scope]) ffLive[scope] = {};
+  ffLive[scope][key] = value;
+}
+
 // Dropped first when the snapshot approaches the sessionStorage quota; every
 // one of these is either re-fetchable or re-derivable from its sibling keys.
 const FF_TRIM_KEYS = {

@@ -6,9 +6,9 @@ import {
 } from "../../addon/core/ai-usage.js";
 
 test("provider usage shapes map to input/output/reasoning", () => {
-  assert.deepEqual(usageFromOpenAI({prompt_tokens: 120, completion_tokens: 30, completion_tokens_details: {reasoning_tokens: 10}}), {input: 120, output: 30, reasoning: 10});
-  assert.deepEqual(usageFromClaude({input_tokens: 100, cache_read_input_tokens: 20, output_tokens: 40}), {input: 120, output: 40, reasoning: 0});
-  assert.deepEqual(usageFromGemini({promptTokenCount: 90, candidatesTokenCount: 25, thoughtsTokenCount: 15}), {input: 90, output: 40, reasoning: 15});
+  assert.deepEqual(usageFromOpenAI({prompt_tokens: 120, completion_tokens: 30, completion_tokens_details: {reasoning_tokens: 10}}), {input: 120, output: 30, reasoning: 10, cached: 0});
+  assert.deepEqual(usageFromClaude({input_tokens: 100, cache_read_input_tokens: 20, output_tokens: 40}), {input: 120, output: 40, reasoning: 0, cached: 20});
+  assert.deepEqual(usageFromGemini({promptTokenCount: 90, candidatesTokenCount: 25, thoughtsTokenCount: 15}), {input: 90, output: 40, reasoning: 15, cached: 0});
   assert.equal(usageFromOpenAI(null), null);
   assert.equal(usageFromClaude({}), null);
 });
@@ -46,7 +46,8 @@ test("saved totals reset 'today' on a new local day", () => {
   assert.deepEqual(t.today, {calls: 2, total: 150});
   t = addToTotals(t, {at: new Date(2026, 10, 4, 0, 1, 0).getTime(), total: 10});
   assert.deepEqual(t.today, {calls: 1, total: 10});
-  assert.deepEqual(t.all, {calls: 3, total: 160});
+  assert.equal(t.all.calls, 3);
+  assert.equal(t.all.total, 160);
 });
 
 test("the day key is the local calendar day", () => {

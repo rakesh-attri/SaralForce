@@ -25,19 +25,24 @@ export const LLM_PROVIDERS = {
   },
   openai: {
     name: "OpenAI",
+    // Checked against developers.openai.com/api/docs/models on 2026-11-27.
     models: [
+      "gpt-6.2-sol",
+      "gpt-6.2-astra",
+      "gpt-6.1-terra",
+      "gpt-6-luna",
+      "gpt-6.1-sol",
+      "gpt-6-astra",
+      "gpt-6-sol",
       "gpt-5.6-sol",
       "gpt-5.6-terra",
       "gpt-5.6-luna",
-      "gpt-5.5-instant",
+      "gpt-5.5",
       "gpt-5.5-pro",
       "gpt-5.4",
-      "gpt-5.4-mini",
-      "gpt-5.4-nano",
-      "gpt-4o",
-      "gpt-4o-mini"
+      "gpt-5.4-mini"
     ],
-    defaultModel: "gpt-5.6-terra",
+    defaultModel: "gpt-6.2-sol",
     requiresApiKey: true,
     apiKeyPlaceholder: "sk-..."
   },
@@ -60,12 +65,14 @@ export const LLM_PROVIDERS = {
   },
   gemini: {
     name: "Google Gemini",
+    // Checked against ai.google.dev/gemini-api/docs/pricing on 2026-11-27.
     models: [
       "gemini-4-argon",
+      "gemini-4-carbon",
+      "gemini-4-neon",
+      "gemini-4-hydrogen",
       "gemini-3.8-flash",
-      "gemini-3.7-flash",
       "gemini-3.6-flash",
-      "gemini-3.5-flash",
       "gemini-3.5-flash-lite",
       "gemini-3.1-pro-preview",
       "gemini-3.1-flash-lite"
@@ -86,7 +93,7 @@ export const LLM_PROVIDERS = {
   openrouter: {
     name: "OpenRouter",
     models: [],
-    defaultModel: "openai/gpt-4o-mini",
+    defaultModel: "openai/gpt-6-luna",
     requiresApiKey: true,
     requiresBaseUrl: true,
     defaultBaseUrl: "https://openrouter.ai/api/v1",

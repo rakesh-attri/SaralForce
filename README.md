@@ -16,7 +16,7 @@ unfamiliar org with the Org Handbook; and move changes between orgs with SandShi
 release center, with rollback. AI helpers are optional: every core tool works with just your
 Salesforce login.
 
-<img src="docs/screenshots/inspector-tabs.png" alt="SaralForce side panel with the two-row tool bar: Records, SOQL, Run Apex, Export, Import, API Explorer, Logs, Users and Code Coverage on top; Access, Metadata, Org Info, App Tab Manager and SandShift below" width="720">
+<img src="docs/screenshots/inspector-tabs.png" alt="SaralForce side panel with the two-row tool bar: Records, SOQL, Run Apex, Export, Import, API Explorer, Logs, Users and Code Coverage on top; Access, Metadata, OmniStudio, Org Info, App Tab Manager and SandShift below" width="720">
 
 ## What's inside
 
@@ -35,6 +35,7 @@ Salesforce login.
 | [Users](#users) | Find, inspect and change users, and answer "why can this user see it?" with Access Check. |
 | [Access](#access) | Compare profiles, users and roles across orgs, sharing settings, risky access and approvals. |
 | [Metadata](#metadata) | Read, explain, create and deploy Apex, LWC, Aura, flows, rules and custom metadata, plus the Org Handbook. |
+| [OmniStudio](#omnistudio) | Data Mappers side by side: mappings, formulas, checks, search, and compare across orgs. |
 | [Org Info](#org-info) | Limits, audit trail, jobs, logins and an AI hygiene audit. |
 | [App Tab Manager](#app-tab-manager) | Put tabs into Lightning apps and control who can see them. |
 | [SandShift](#sandshift-release-center) | Compare orgs, package, validate, deploy, roll back, check impact, use GitHub, and manage sandboxes. |
@@ -124,6 +125,22 @@ Details → [docs/FEATURES.md#1-getting-around](docs/FEATURES.md#1-getting-aroun
 
 Details → [docs/FEATURES.md#2-ai-object-builder-](docs/FEATURES.md#2-ai-object-builder-)
 
+### AI Builder ✨
+
+A tab next to the Object Builder: describe what you want in plain words, for example "a report for my
+sales reps showing their recently closed opportunities".
+
+- It says what it understood, then asks **a few questions** with quick answers (or **Use your best guess**).
+- **Reports** (type, columns, filters, grouping, chart, folder), **report folders and sharing**,
+  **dashboards** from reports, **list views**, **records** of any object (lookups by name), **permission sets**
+  (object and field access, assigned to users) and **public groups / queues**: previewed first (a report runs once without saving),
+  created after you confirm, then **Open ↗** or **Undo**.
+- Several things in one request become steps you can create or skip one by one.
+- Custom objects, validation rules, Apex, triggers, Lightning components and SOQL go to the builder that
+  already does them, with your request filled in.
+
+<img src="docs/screenshots/ai-builder.png" alt="AI Builder: a plain-words report request answered with three quick questions" width="720">
+
 ### Records
 
 - 👁 **Detects the record** on the current Salesforce page; **↻ Reload page** follows you when
@@ -134,6 +151,12 @@ Details → [docs/FEATURES.md#2-ai-object-builder-](docs/FEATURES.md#2-ai-object
 - **Tooling API** toggle for setup records; export the record as CSV; open it in Salesforce.
 
 <img src="docs/screenshots/records.png" alt="Records tab showing the current record's fields with inline editing" width="720">
+
+<img src="docs/screenshots/records-show-all.png" alt="Show All Data: every field of an Account record with API name, label, type and value, editable in place" width="720">
+
+- **Show API Names** (panel header): the API name next to every field label on the Salesforce record page; click again to hide.
+
+<img src="docs/screenshots/api-names.png" alt="A Salesforce record page with an API name chip under every field label, and the SaralForce panel beside it" width="720">
 
 Details → [docs/FEATURES.md#3-records](docs/FEATURES.md#3-records)
 
@@ -254,6 +277,8 @@ Details → [docs/FEATURES.md#10-code-coverage](docs/FEATURES.md#10-code-coverag
 - **Assign** or **remove** 🔒 permission sets and permission set groups.
 - **Login As**, Experience Site login, **Freeze / Unfreeze** 🔒, **Reset Password** 🔒,
   **Enable Logs** (30 minutes) and a **Clone User** wizard.
+
+<img src="docs/screenshots/users-actions.png" alt="A user's Quick Actions: Login As, Clone User, Freeze User and Reset Password" width="720">
 
 #### Access Check 👁
 
@@ -380,6 +405,32 @@ Pick a kind from the chips at the top (each shows a count); **＋ New …** crea
 Details → [docs/FEATURES.md#13-metadata](docs/FEATURES.md#13-metadata) ·
 [Org Handbook](docs/FEATURES.md#1313-org-handbook--)
 
+### OmniStudio
+
+A tab for **standard OmniStudio**, read-only (nothing runs or changes), next to Metadata. *Not released yet: hidden in the
+extension until it ships.*
+
+- **All Data Mappers**, packaged ones included, in a table with type, description, version, active and source;
+  type chips with counts, filters and sorting.
+- **Each mapper**: source → target side by side, Extract steps and filters, Load objects and upsert keys,
+  formulas in order, an input / output tree, settings and raw metadata, with honest order labels.
+- **Sample JSON**: paste an input to see which configured paths are in it, and which expected outputs have
+  no mapping (all in your browser).
+- **Used by**: the Integration Procedures and OmniScripts that call the mapper, before you change it.
+- **Checks**: the same target mapped twice, rows with no source, an Extract that could be Turbo, a Load that
+  always creates.
+- **Compare** with another org or another version: **＋ Same as left**, rows matched by global key, changed /
+  only left / only right / order differs, a plain summary and CSV. SandShift Compare shows the same changes.
+- **Search every Data Mapper** for a field (`Account.Phone`), a path or a formula word, also from
+  Metadata → Schema → Fields → Where used (now on standard fields too).
+- Integration Procedures, OmniScripts and FlexCards: counts now, explorers next.
+
+<img src="docs/screenshots/omnistudio.png" alt="OmniStudio tab: every Data Mapper with type, description, version, status and source" width="720">
+
+<img src="docs/screenshots/omnistudio-datamappers.png" alt="OmniStudio tab: a Data Mapper compared with the same one in UAT, showing a changed formula, a changed default and a row only in one org" width="720">
+
+Details → [docs/FEATURES.md#14-omnistudio-](docs/FEATURES.md#14-omnistudio-)
+
 ### Org Info
 
 - 👁 Organization details, storage and API limits as bars, permission set counts.
@@ -388,7 +439,7 @@ Details → [docs/FEATURES.md#13-metadata](docs/FEATURES.md#13-metadata) ·
 
 <img src="docs/screenshots/org-info.png" alt="Org Info with organization details and org limits as bars" width="720">
 
-Details → [docs/FEATURES.md#14-org-info-](docs/FEATURES.md#14-org-info-)
+Details → [docs/FEATURES.md#15-org-info-](docs/FEATURES.md#15-org-info-)
 
 ### App Tab Manager
 
@@ -399,7 +450,7 @@ Details → [docs/FEATURES.md#14-org-info-](docs/FEATURES.md#14-org-info-)
 
 <img src="docs/screenshots/app-tabs.png" alt="App Tab Manager with an app's tabs and tab visibility controls" width="720">
 
-Details → [docs/FEATURES.md#15-app-tab-manager-%EF%B8%8F](docs/FEATURES.md#15-app-tab-manager-%EF%B8%8F)
+Details → [docs/FEATURES.md#16-app-tab-manager-%EF%B8%8F](docs/FEATURES.md#16-app-tab-manager-%EF%B8%8F)
 
 ### SandShift (release center)
 
@@ -471,8 +522,8 @@ Move changes between any two orgs you're logged into in this browser, either way
 
 <img src="docs/screenshots/sandbox-studio.png" alt="Sandbox Studio listing sandboxes with type, status, last refresh and age" width="720">
 
-Details → [docs/FEATURES.md#16-sandshift-release-center-%EF%B8%8F-](docs/FEATURES.md#16-sandshift-release-center-%EF%B8%8F-) ·
-[Sandbox Studio](docs/FEATURES.md#161-sandbox-studio-%EF%B8%8F-%EF%B8%8F)
+Details → [docs/FEATURES.md#17-sandshift-release-center-%EF%B8%8F-](docs/FEATURES.md#17-sandshift-release-center-%EF%B8%8F-) ·
+[Sandbox Studio](docs/FEATURES.md#171-sandbox-studio-%EF%B8%8F-%EF%B8%8F)
 
 ### Settings & AI providers
 
@@ -483,27 +534,39 @@ Details → [docs/FEATURES.md#16-sandshift-release-center-%EF%B8%8F-](docs/FEATU
   falling back automatically on errors, timeouts and rate limits; **Test connection** shows which
   answered. For testing only: prompts go to those third-party services.
 - **AI usage**: a small note after every ✨ request with tokens and time; **? → AI usage** lists
-  every call of the session with its exact input and output, plus today and all-time totals.
+  every call of the session with its exact input and output.
+- **AI usage & cost**: tokens and estimated cost for today, 7 and 30 days and all time, a daily
+  chart, which features and models use the most, and tips to spend less. Token savers: automatic
+  prompt caching, reuse of identical answers, **Lean mode**, and a heads-up with the cost before
+  big requests. Set your own price per model if you have a discount.
+- **What can SaralForce do?**: the **Explore features** page of Settings, by role (Admin, Developer,
+  Release manager, Business analyst) with an **I want to…** search; each feature opens a screenshot
+  that highlights the control each how-to step talks about, plus **Try it in your org ↗**.
 - **AI is optional**; preferences for the celebration animation and opening the Inspector in a new tab.
 
 <img src="docs/screenshots/settings-ai.png" alt="Settings page with AI provider tiles including Free (test)" width="720">
 
 <img src="docs/screenshots/ai-usage.png" alt="AI usage list with each call's tokens, input and output" width="720">
 
-Details → [docs/FEATURES.md#17-settings--ai-providers](docs/FEATURES.md#17-settings--ai-providers)
+<img src="docs/screenshots/settings-usage.png" alt="AI usage and cost card: token tiles, tokens per day chart, ways to save, tokens by feature and by model" width="720">
+
+Details → [docs/FEATURES.md#18-settings--ai-providers](docs/FEATURES.md#18-settings--ai-providers)
 
 ### Safety, privacy and limits
 
 - **Your data stays yours**: no accounts, analytics or tracking; org data goes to an AI provider
-  only when you press ✨.
+  only when you press ✨, and then only what that feature needs (your text plus schema, log
+  excerpts, errors or metadata summaries). Free (test) uses public third-party services.
+- **Kept in your browser**: AI keys and the GitHub token in extension storage; SandShift history,
+  snapshots and Sandbox Studio backups (which can hold record data) in IndexedDB until you delete them.
 - **Confirmations** before destructive or account-level actions; **AI never acts on its own**:
   every result is shown first.
 - **Managed package items** are read-only; **your Salesforce permissions apply**; Apex classes and
   triggers can't be created directly in production (Salesforce rule).
 - **Quick "can I…?" answers**: a question-by-question list of what SaralForce can do and where.
 
-Details → [docs/FEATURES.md#18-safety-privacy-and-limits](docs/FEATURES.md#18-safety-privacy-and-limits) ·
-[Quick "can I…?" answers](docs/FEATURES.md#19-quick-can-i-answers)
+Details → [docs/FEATURES.md#19-safety-privacy-and-limits](docs/FEATURES.md#19-safety-privacy-and-limits) ·
+[Quick "can I…?" answers](docs/FEATURES.md#20-quick-can-i-answers)
 
 ## Installation
 
@@ -615,7 +678,32 @@ Picklists can also use an org **global value set**, or depend on a **controlling
 
 ## What's New
 
-### Next release
+### v2.4.3
+- **AI Builder builds more** — records of any object ("create a new account with name Saralforce", lookups by name),
+  permission sets with object and field access and assignments, and public groups or queues; when nothing matches it
+  suggests requests to try. People are matched in your browser, never sent to the AI
+- **AI Builder background** — the same mascot background as the Object Builder chat
+- **Sandbox Studio** — login URLs always use the org's My Domain (the URL style switch is gone)
+- **Smaller download** — Explore features pictures at 800 px WebP and the dark background as WebP (2.8 → 2.1 MB)
+
+### v2.4.2
+- **AI Builder** (Builder → ✨ AI Builder) — describe a report, report folder, dashboard, list view, record
+  ("create a new account with name Saralforce"), permission set (with assignments) or public group / queue in plain
+  words; it asks a few questions, previews it (a report runs once without saving) and builds it after you
+  confirm, with Open and Undo. The conversation is kept when you switch tabs or reload the page, and a small
+  **Fix it** button next to each problem fixes it (directly when the fix is clear, otherwise with the AI)
+- **OmniStudio tab** (not released yet, hidden) — Data Mapper Explorer for standard OmniStudio: every mapper including packaged ones,
+  mappings side by side, input / output tree, sample JSON check, Used by, checks, compare with another org or
+  version; search every Data Mapper for a field, also from Schema → Where used (now on every field)
+- **AI usage & cost** (Settings) — tokens and estimated cost by day, feature and model, tips to spend less,
+  Lean mode, reuse of identical answers, a heads-up before big requests and your own prices; prompt caching
+  for Claude
+- **Explore features** (Settings) — every tool with a picture, three how-to steps that light up on it, and
+  Try it; by role or by "I want to…"; also from **?** → **What can SaralForce do?**
+- **Fixes** — a report grouped by a field no longer sends that field as a column too (Salesforce rejected
+  it); the Settings step numbers are round again
+
+### v2.4.0
 - **Sandbox Studio** (SandShift) — create, clone, refresh, activate or discard and delete sandboxes from
   production; back up metadata and data before a refresh and restore it; post-refresh steps for email,
   scheduled jobs, outbound flows, integrations and who can log in
@@ -625,6 +713,9 @@ Picklists can also use an org **global value set**, or depend on a **controlling
 - **Free (test) AI provider** — try the ✨ features with no key; requests go to free public endpoints (LLM7,
   Pollinations, Cehpoint) with automatic fallback. For testing only
 - **AI settings apply without a reload** — saving a provider, key or model takes effect in open panels at once
+- **Security fixes** — the panel only opens inside a page of the org it works with (a page that fakes a
+  session cookie can't embed it), Sandbox Studio and backups target only the exact org, imported releases
+  can't overwrite rollback points, and safer CSV, SOQL and Markdown output
 
 ### v2.3.3
 - **Movable launcher** — drag the SaralForce button anywhere on the page; it stays there on every

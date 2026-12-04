@@ -6,3 +6,6 @@ Thumbs.db
 dist/
 .playwright-mcp/
 test/visual/
+
+# graphify
+graphify-out/cache/

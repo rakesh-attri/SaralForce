@@ -43,6 +43,9 @@ import {
   loadChatHistory, saveChatHistory, buildChatEntry, upsertChat, chatToState, loadPersistedState,
   persistState, restoredDeployState, loadInspectorState, saveInspectorState
 } from "./builder/chat-history.js";
+import {AiBuilder} from "./builder/ai-builder-ui.js";
+import {ffSetSession} from "./inspector/shared/session-state.js";
+import {soqlFromText} from "./inspector/shared/ai.js";
 
 let h = React.createElement;
 
@@ -113,6 +116,8 @@ class App extends React.Component {
       profilesLoading: false,
       recordTypesDone: saved?.recordTypesDone || false,
       builderMode: saved?.builderMode || "plan",
+      // Builder mode tabs: "object" (Object Builder) | "ai" (AI Builder).
+      builderTab: urlParams.get("builderTab") === "ai" ? "ai" : "object",
       colorTheme: getThemePreference(),
       apiNamesOn: false
     };
@@ -162,6 +167,7 @@ class App extends React.Component {
       items.push({label: `Tour this tool (${label})`, onSelect: () => runTour(tabTour(tabId))});
     }
     items.push({label: "What's new", onSelect: () => showReleaseNotes()});
+    items.push({label: "🧭 What can SaralForce do?", onSelect: () => chrome.runtime.sendMessage({message: "openOptions", host: this.props.sfHost, section: "features"})});
     items.push({label: "✨ AI usage (tokens, input, output)", onSelect: () => openAiUsage()});
     items.push({label: "Open Settings", onSelect: () => chrome.runtime.sendMessage({message: "openOptions", host: this.props.sfHost})});
     items.push({label: "Help", onSelect: () => window.open(HELP_URL, "_blank", "noopener,noreferrer")});
@@ -521,6 +527,29 @@ class App extends React.Component {
     if (!tabApiName) return;
     ffSetAppTabPrefill(tabApiName, objectApiName);
     this.openInspector();
+  }
+
+  // AI Builder hand-offs: open the builder that already covers the request,
+  // with the request filled in. Nothing runs or deploys on its own.
+  async aiBuilderHandoff(target, request) {
+    const text = String(request || "");
+    if (target.mode === "builder") {
+      this.setState({builderTab: "object", userInput: text});
+      return;
+    }
+    if (target.tab === "soql") {
+      ffSetSession("soql", "aiAsk", text);
+      try {
+        const r = await soqlFromText(text);
+        if (r && r.query) ffSetSession("soql", "query", r.query);
+      } catch (e) { /* the SOQL tab still has the request in its AI box */ }
+    }
+    if (target.tab === "metadata") {
+      ffSetSession("metadata", "kind", target.metaKind);
+      ffSetSession("metadata", "aiHandoff", {kind: target.metaKind, ask: text});
+    }
+    ffSetSession("inspector", "tab", target.tab);
+    this.setState({uiMode: "inspector"});
   }
 
   goBackFromInspector() {
@@ -2685,13 +2714,13 @@ class App extends React.Component {
             onClick: () => startSalesforceLogin(this.props.sfHost).catch(e => this.setState({error: "Login failed: " + e.message})),
             title: "Log in with Salesforce OAuth"
           }, "Connect"),
-          h("button", {
+          this.state.builderTab !== "ai" && h("button", {
             className: "header-btn header-btn-new",
             onClick: () => this.newChat(),
             disabled: !!this.chatSwitchBlocked(),
             title: this.chatSwitchBlocked() || "New Chat"
           }, "\u2795 New"),
-          h("button", {
+          this.state.builderTab !== "ai" && h("button", {
             className: `header-btn${this.state.showHistory ? " active" : ""}`,
             onClick: () => this.setState({showHistory: !this.state.showHistory}),
             title: "Chat History",
@@ -2710,7 +2739,19 @@ class App extends React.Component {
         )
       ),
 
-      this.state.showHistory && h("div", {className: "history-panel"},
+      h("div", {className: "aib-tabs", role: "tablist", "aria-label": "Builder"},
+        [["object", "🧱 Object Builder"], ["ai", "✨ AI Builder"]].map(([id, label]) => h("button", {
+          key: id, role: "tab", type: "button", id: "aib-tab-" + id,
+          "aria-selected": this.state.builderTab === id,
+          className: "aib-tab" + (this.state.builderTab === id ? " active" : ""),
+          onClick: () => this.setState({builderTab: id, showHistory: false})
+        }, label))),
+
+      this.state.builderTab === "ai" && h("div", {className: "app-body aib-body", role: "tabpanel", "aria-labelledby": "aib-tab-ai"},
+        h(AiBuilder, {sfHost: this.props.sfHost, onOpenSettings: () => this.openOptions(),
+          onHandoff: (target, request) => this.aiBuilderHandoff(target, request)})),
+
+      this.state.builderTab !== "ai" && this.state.showHistory && h("div", {className: "history-panel"},
         h("div", {className: "history-header"},
           h("span", null, "Chat History"),
           h("button", {className: "history-close", onClick: () => this.setState({showHistory: false})}, "\u00d7")
@@ -2746,7 +2787,7 @@ class App extends React.Component {
         })
       ),
 
-      h("div", {className: "app-body"},
+      this.state.builderTab !== "ai" && h("div", {className: "app-body"},
         !currentProposal && h("div", {className: "chat-panel"},
           h("div", {className: "chat-messages", ref: this.chatContainerRef},
             messages.map((msg, i) =>

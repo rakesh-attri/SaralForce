@@ -70,6 +70,45 @@ export const SETTINGS_TOUR = {
 // Highlights per release, shown once after an update (newest first).
 export const RELEASE_NOTES = [
   {
+    version: "2.4.3",
+    title: "What's new in SaralForce 2.4.3",
+    items: [
+      "AI Builder builds more: records of any object (\"create a new account with name Saralforce\"), permission sets with assignments, and public groups or queues. When a request doesn't match, it suggests requests to try.",
+      "The AI Builder has the mascot background, like the Object Builder chat.",
+      "Sandbox Studio: login URLs always use your org's My Domain (the URL style switch is gone).",
+      "Smaller download: lighter pictures in Explore features and a lighter background image."
+    ]
+  },
+  {
+    version: "2.4.2",
+    title: "What's new in SaralForce 2.4.2",
+    items: [
+      "AI Builder (Builder → ✨ AI Builder): describe a report, dashboard, list view, report folder, record, permission set, public group or queue in plain words; it asks a few questions, previews it and builds it after you confirm. Your conversation is kept when you switch tabs or reload, and a Fix it button sits next to every problem.",
+      "AI usage & cost (Settings): tokens and an estimated cost per day, feature and model, plus Lean mode, reuse of identical answers and a heads-up before big requests.",
+      "Explore features (Settings): every tool with a picture, how-to steps and Try it, by role or by what you want to do. Also from ? → What can SaralForce do?"
+    ]
+  },
+  {
+    version: "2.4.1",
+    title: "What's new in SaralForce 2.4.1",
+    items: [
+      "SOQL tab redesign: Query Tools sit under the editor, the editor wraps long queries and grows as you type, History and Saved Queries are list pickers, and results use the full width so more columns fit.",
+      "Show API Names now adds a Custom or Standard chip next to each API name.",
+      "Smaller fixes and polish."
+    ]
+  },
+  {
+    version: "2.4.0",
+    title: "What's new in SaralForce 2.4.0",
+    items: [
+      "Sandbox Studio (SandShift): create, refresh, activate and delete sandboxes, back up before a refresh and restore after, and walk through the post-refresh steps.",
+      "Org Handbook (Metadata): an onboarding view of any org, with every flow explained step by step and a simple diagram. Export it as HTML or Markdown.",
+      "Free (test) AI: try the ✨ features with no API key (for testing only).",
+      "Saved AI settings now apply to open panels straight away, no reload needed.",
+      "Security fixes: the panel only opens inside pages of its own org, and sandbox, backup and release actions always target the exact org."
+    ]
+  },
+  {
     version: "2.3.3",
     title: "What's new in SaralForce 2.3.3",
     items: [

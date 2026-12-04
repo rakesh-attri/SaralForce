@@ -31,6 +31,9 @@ import {openMetadataInTab, metadataTargetFromUrl, isInspectorTab} from "../share
 // True when this page is the inspector opened in its own browser tab.
 const inTab = isInspectorTab();
 import {listCmdtTypes} from "../shared/cmdt-data.js";
+import {currentOrgConn} from "../shared/deploy-api.js";
+import {omniCapability, listDataMappers, getAllDataMappers} from "../shared/omni-api.js";
+import {searchDataMappers} from "../../core/omni-datamapper.js";
 
 const h = React.createElement;
 
@@ -406,6 +409,8 @@ function SchemaView({pkg, onTogglePkg}) {
           name: permSetDisplayName(r.Parent), read: r.PermissionsRead, edit: r.PermissionsEdit
         })).sort((a, b) => a.name.localeCompare(b.name))});
       } else {
+        // Salesforce's dependency data only covers custom fields.
+        if (!f.custom) { setPicked({field: f.name, what, rows: null, standard: true}); return; }
         const rows = await whereUsed(objName, f.name);
         setPicked({field: f.name, what, rows});
       }
@@ -471,6 +476,7 @@ function SchemaView({pkg, onTogglePkg}) {
         [["fields", "Fields"], ["er", "Relationships"], ["quality", "Data quality"]].map(([id, label]) => h("button", {
           key: id, className: "sq3-pill" + (view === id ? " active" : ""), onClick: () => setView(id)
         }, label))),
+      view === "er" && h("div", {className: "insp-meta"}, "Who uses a field (Apex, flows, Data Mappers): Fields → a field's “Where used”."),
       view === "er" && h(ErDiagram, {describe, onOpen: open}),
       view === "quality" && h(DataQualityPanel, {describe, onFilter: name => { setFilter(name); setView("fields"); }}),
       view === "fields" && h("div", null,
@@ -492,12 +498,13 @@ function SchemaView({pkg, onTogglePkg}) {
               h("td", {title: f.calculatedFormula || f.inlineHelpText || ""}, fieldDetails(f)),
               h("td", {className: "md-row-actions"},
                 h("button", {className: "field-action-btn", onClick: () => inspectField(f, "access")}, "Access"),
-                f.custom && h("button", {className: "field-action-btn", onClick: () => inspectField(f, "used")}, "Where used"))))))),
+                h("button", {className: "field-action-btn", onClick: () => inspectField(f, "used")}, "Where used"))))))),
         picked && h("div", {className: "md-picked"},
           h("div", {className: "sq3-card-sub"},
             `${picked.what === "access" ? "Field access" : "Where used"} · ${describe.name}.${picked.field}`),
           picked.loading && h("div", {className: "insp-meta"}, "Loading…"),
           picked.error && h("div", {className: "insp-error"}, picked.error),
+          picked.standard && h("div", {className: "insp-meta"}, "Standard field: Salesforce's dependency data covers custom fields only, so Apex, flows and layouts that use it aren't listed here."),
           picked.rows && !picked.rows.length && h("div", {className: "insp-meta"}, picked.what === "access"
             ? "No profile or permission set grants explicit access (required fields are always visible)."
             : "Nothing references this field."),
@@ -508,7 +515,43 @@ function SchemaView({pkg, onTogglePkg}) {
                   h("span", {className: "usr-kv-k"}, r.edit ? "Read & edit" : r.read ? "Read only" : "No access")))
               : picked.rows.map((r, i) => h("div", {key: i, className: "usr-kv-row"},
                   h("span", {className: "usr-kv-v"}, r.MetadataComponentName),
-                  h("span", {className: "usr-kv-k"}, r.MetadataComponentType))))))));
+                  h("span", {className: "usr-kv-k"}, r.MetadataComponentType)))),
+          picked.what === "used" && !picked.loading && h(DataMapperUsage, {key: picked.field, object: describe.name, field: picked.field})))));
+}
+
+// OmniStudio Data Mappers that read or write a field: not in Salesforce's
+// dependency data, so they are scanned on request (retrieves every mapper).
+function DataMapperUsage({object, field}) {
+  const [state, setState] = React.useState(null);
+  const org = React.useMemo(() => {
+    const conn = currentOrgConn();
+    return {host: conn.host, conn, name: "this org"};
+  }, []);
+  const [has, setHas] = React.useState(null);
+  React.useEffect(() => { omniCapability(org).then(c => setHas(c.types.OmniDataTransform === "supported")); }, []);
+  if (!has) return null;
+  const run = async () => {
+    setState({busy: "Listing Data Mappers…"});
+    try {
+      const rows = await listDataMappers(org);
+      const all = await getAllDataMappers(org, rows, {onStatus: s => setState({busy: s})});
+      const hits = searchDataMappers(all, `${object}.${field}`).map(r => ({...r, matches: r.matches.filter(m => /field/.test(m.where))})).filter(r => r.matches.length);
+      setState({hits, scanned: all.filter(a => a.mapper).length});
+    } catch (e) {
+      setState({error: e.message});
+    }
+  };
+  return h("div", {className: "md-dm-usage"},
+    !state && h("button", {className: "btn btn-secondary btn-sm", onClick: run, title: "Reads every Data Mapper of this org (read-only)"}, "Search Data Mappers too"),
+    state && state.busy && h("div", {className: "insp-meta"}, state.busy),
+    state && state.error && h("div", {className: "insp-error"}, state.error),
+    state && state.hits && h("div", {className: "usr-kv"},
+      h("div", {className: "insp-meta"}, state.hits.length
+        ? `OmniStudio Data Mappers (${state.hits.length} of ${state.scanned} scanned):`
+        : `No Data Mapper reads or writes ${object}.${field} (${state.scanned} scanned; dynamic paths can't be seen).`),
+      state.hits.map(r => h("div", {key: r.fullName, className: "usr-kv-row"},
+        h("span", {className: "usr-kv-v"}, r.name),
+        h("span", {className: "usr-kv-k"}, `Data Mapper ${r.type} · ${[...new Set(r.matches.map(m => m.where.replace(" field", "")))].join(" & ")}`)))));
 }
 
 // ─── Metadata tab ────────────────────────────────────────────────────
@@ -536,6 +579,9 @@ function MetadataTab() {
   const [drafts, setDraftsState] = React.useState(() => ffLoadJson(DRAFTS_KEY, []));
   const [draftId, setDraftId] = React.useState(null);
   const [newOpen, setNewOpen] = React.useState(false);
+  // AI Builder hand-off: {kind, ask, form} opens New with the request filled in, once.
+  const [handoff, setHandoff] = useFfSession("metadata", "aiHandoff", null);
+  const [prefill, setPrefill] = React.useState(null);
   const [versions, setVersions] = React.useState([apiVersion]);
   const [objects, setObjects] = React.useState([]);
   const [busy, setBusy] = React.useState(false);
@@ -553,6 +599,21 @@ function MetadataTab() {
     else setSelId(t.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  React.useEffect(() => {
+    if (!handoff || !KINDS.some(k => k.id === handoff.kind)) return;
+    setKindId(handoff.kind);
+    setPrefill({ask: handoff.ask || "", form: handoff.form || {}});
+    setHandoff(null);
+    openNew();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // The hand-off fills the dialog once; a later New starts empty.
+  const wasOpen = React.useRef(false);
+  React.useEffect(() => {
+    if (wasOpen.current && !newOpen) setPrefill(null);
+    wasOpen.current = newOpen;
+  }, [newOpen]);
 
   const setDrafts = next => { setDraftsState(next); ffSaveJson(DRAFTS_KEY, next); };
 
@@ -813,7 +874,7 @@ function MetadataTab() {
                   h("div", {className: "insp-meta"}, KIND_HINT[kind.id]),
                   h("button", {className: "btn btn-secondary btn-sm", onClick: openNew}, "＋ New " + (NEW_LABEL[kind.id] || kind.label))))),
     newOpen && kind && h(NewDialog, {
-      kind: kind.id, versions, objects, busy, error: deployErr,
+      kind: kind.id, versions, objects, busy, error: deployErr, prefill,
       onClose: () => { setNewOpen(false); setDeployErr(null); },
       onCreate: d => {
         const nd = withOriginals(d);

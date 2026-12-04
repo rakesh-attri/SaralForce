@@ -8,6 +8,8 @@ export const CLAUDE_DEFAULT_MODEL = "claude-sonnet-5-5";
 // and think by default, so requests send neither, and max_tokens leaves room
 // for thinking before the visible answer.
 const MAX_TOKENS = 16000;
+// About 1,024 tokens (≈ 4 characters each): below this Claude doesn't cache.
+const CACHE_MIN_CHARS = 4500;
 
 function headers(apiKey) {
   return {
@@ -53,7 +55,21 @@ export class ClaudeProvider {
       messages: claudeMessages
     };
     if (systemMessage) {
-      body.system = systemMessage;
+      // Long instructions are the same call after call: mark them for the
+      // prompt cache, so a repeat within minutes reads them at a tenth of the
+      // input price. Short ones are below Claude's minimum cacheable size.
+      body.system = systemMessage.length >= CACHE_MIN_CHARS
+        ? [{type: "text", text: systemMessage, cache_control: {type: "ephemeral"}}]
+        : systemMessage;
+    }
+    // In a chat, everything before the newest message repeats on the next
+    // turn too: cache that prefix when it is long enough.
+    if (claudeMessages.length >= 3) {
+      const prev = claudeMessages[claudeMessages.length - 2];
+      const prefixChars = claudeMessages.slice(0, -1).reduce((n, m) => n + String(m.content || "").length, 0);
+      if (prefixChars >= CACHE_MIN_CHARS && typeof prev.content === "string") {
+        prev.content = [{type: "text", text: prev.content, cache_control: {type: "ephemeral"}}];
+      }
     }
     if (onChunk) {
       body.stream = true;

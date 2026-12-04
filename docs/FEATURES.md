@@ -24,12 +24,13 @@ what you can **change**, how to do it, and where the limits are.
 11. [Users](#11-users)
 12. [Access](#12-access) — Compare · Sharing settings · Risky access · Approvals
 13. [Metadata](#13-metadata) — Apex · Triggers · Visualforce · LWC · Aura · Flows · Validation Rules · Custom Metadata · Schema · Org Handbook · New · package.xml
-14. [Org Info](#14-org-info)
-15. [App Tab Manager](#15-app-tab-manager)
-16. [SandShift (release center)](#16-sandshift-release-center) — Compare orgs · Changes · Package · Deploy · Manual steps · History · Impact · Sandbox Studio · GitHub
-17. [Settings & AI providers](#17-settings--ai-providers)
-18. [Safety, privacy and limits](#18-safety-privacy-and-limits)
-19. [Quick "can I…?" answers](#19-quick-can-i-answers)
+14. [OmniStudio](#14-omnistudio-) — Data Mappers (explore, check, compare across orgs, search) · more coming
+15. [Org Info](#15-org-info)
+16. [App Tab Manager](#16-app-tab-manager)
+17. [SandShift (release center)](#17-sandshift-release-center) — Compare orgs · Changes · Package · Deploy · Manual steps · History · Impact · Sandbox Studio · GitHub
+18. [Settings & AI providers](#18-settings--ai-providers)
+19. [Safety, privacy and limits](#19-safety-privacy-and-limits)
+20. [Quick "can I…?" answers](#20-quick-can-i-answers)
 
 ---
 
@@ -38,7 +39,7 @@ what you can **change**, how to do it, and where the limits are.
 | Feature | What it does |
 |---|---|
 | **Launcher button** | A floating SaralForce button on every Salesforce page opens the side panel. A one-time tip points it out on your first visit. **Drag it** anywhere if it covers something on the page: it stays there on every Salesforce tab, and **right-click** puts it back on the right edge. |
-| **Two-row tool bar** | Top row = Records, SOQL, Run-Apex, Export, Import, API Explorer, Logs, Users, Code Coverage. Bottom row = Access, Metadata, Org Info, App Tab Manager, SandShift. Each row stays on one line; tabs tighten as the panel narrows. A glass divider separates them; nothing scrolls sideways. |
+| **Two-row tool bar** | Top row = Records, SOQL, Run-Apex, Export, Import, API Explorer, Logs, Users, Code Coverage. Bottom row = Access, Metadata, OmniStudio, Org Info, App Tab Manager, SandShift. Each row stays on one line; tabs tighten as the panel narrows. A glass divider separates them; nothing scrolls sideways. |
 | **Header buttons** | **AI Object Builder ⇄ Inspector** switch · **Show / Hide API Names** · **Theme** (System → Light → Dark) · **?** Help menu · user initials. |
 | **Show API Names** 👁 | Adds each field's API name next to its label on the Salesforce record page behind the panel. The button changes to *Hide API Names* only once names are actually showing. |
 | **Help menu (?)** | Take the tour · Tour this tool · What's new · Open Settings · **Help** (opens the GitHub issues page). |
@@ -73,6 +74,20 @@ Design a custom object by describing it in plain English, then deploy it.
 | Hand-off | After deploy, jump to **App Tab Manager** to put the new tab into an app. |
 
 ---
+
+### AI Builder ✨
+
+A tab next to the Object Builder (**Builder** → **✨ AI Builder**). Describe what you want in plain words.
+
+| Step | Details |
+|---|---|
+| Understand | It names what it understood ("A report"); several things in one request become steps you create or skip one by one. |
+| Questions | At most a few at a time, with quick answers and **Use your best guess** (anything skipped uses it). |
+| Kinds | **Report** (type, format, columns, filters, scope, date range, grouping, chart, folder), **report folder & sharing**, **dashboard** from reports, **list view**, **record** (one to 10 records of any object: "create a new account with name Saralforce"; lookups named by the related record's name), **permission set** (object and field access, assigned to users; Salesforce's access rules checked first), **public group or queue** (members, nested groups, the objects a queue holds). Custom object, validation rule, Apex, trigger, LWC and SOQL requests open the builder that already does them, with the request filled in. |
+| Preview | A plain summary, **Edit** and **Change with AI**; a report runs once without saving and shows its first rows. Record data from previews never goes to the AI. |
+| People | Users named in a request ("assign it to Priya") are matched in your browser by name, username, alias or email; the user list is never sent to the AI. |
+| Nothing matched | It says which parts it can't build yet and offers example requests to try with one click. |
+| Create | Only after you confirm; all or nothing (a step that fails removes what it already made); then **Open ↗**, **Undo** (while the panel is open) and **Build something related**. Recent builds are listed on the start screen. |
 
 ## 3. Records
 
@@ -485,7 +500,28 @@ For someone who just joined: what the business does, how its records move throug
 
 ---
 
-## 14. Org Info 👁
+## 14. OmniStudio 👁
+
+A tab of its own (next to Metadata) for **standard OmniStudio** (the Salesforce-native runtime). Read-only: it never runs or changes a component. **Not released yet:** the tab is hidden; developers can turn it on with `localStorage.setItem("sfoc_omni_preview", "1")` in the panel, then reopen it.
+
+The Data Mapper list is gathered from every place a mapper can be kept: OmniDataTransform records, the same object through the Tooling API, a package's own Data Mapper object (for example the managed package's DRBundle__c, where Industries content such as Public Sector or Education Cloud mappers can live) and the Metadata API. Rows merge by name, and **Found in:** under the title shows how many each place gave. A mapper kept only in a package's own object is listed with its type and description; its mappings open for standard OmniStudio Data Mappers only.
+
+| You can | Details |
+|---|---|
+| Pick an org | Any org you're logged into in this browser. A banner shows which OmniStudio types its Metadata API offers (Data Mappers, Integration Procedures, OmniScripts, FlexCards); if none, it says OmniStudio may be off or on the managed package. |
+| **All Data Mappers** | Every Data Mapper (DataRaptor), **packaged ones included** (for example the ones Education Cloud ships), read from the org's OmniDataTransform records; if the org won't allow that query, from the Metadata API. A table like Salesforce's list: name, **type**, description, version and active, **Source** (This org / Package), changed by and when. Type chips with counts (Extract · Turbo Extract · Transform · Load), Built here / From a package, **Active only**, sort by name, type or recently changed, and a filter. Click a row: the mapper opens at full width; **‹ All Data Mappers** goes back. |
+| Open a mapper | The org's own mapper is retrieved (the real file); a packaged one is **read from records** (labelled; read-only: clone it in Salesforce to change it). **Overview** (a one-line summary, counts, input → output, Extract steps with object, variable and filters in configured order, Load objects in creation order with their upsert keys); **Mappings** (source → target side by side, default and format, upsert / disabled flags; a Load is grouped by target object in its configured order, other types say "Original order unavailable: showing the order Salesforce returned"; search and view-only sorts); **Formulas** (formula order; none for a Turbo Extract); **Input / output tree** (built from the configured paths; click a node to see the rows that use it); **Sample JSON**; **Used by**; **Checks**; **Settings**; **Raw** (the file, or the records). **⬇ CSV**, **＋ package.xml**, **Copy name**, **Open in Salesforce ↗**. Long paths wrap; wide tables scroll inside their card. |
+| **Sample JSON** | Paste an input (and optionally an expected output): each configured source path says **present** or **Not in this sample** (through lists too), and expected output paths with no mapping are listed. An Extract reads records, so only filter values taken from the input are checked; formula results aren't expected in the input. Stays in this browser. |
+| **Used by** | Integration Procedures and OmniScripts whose steps call this mapper (their "bundle" setting), with the step name and type. Says what was scanned, and that dynamic references, Apex and FlexCards aren't seen, so "not found" doesn't prove it's unused. |
+| Checks | Read from the configuration only, labelled **Needs review** or **Info** with the rows involved: the same target mapped twice, mapping rows with no source or default, disabled rows, an Extract that reads one object with no formulas (could be a Turbo Extract), a Load object with no upsert key or Id (always creates). |
+| **Compare** | With another org or **another version in this org**. Pick the mapper, or **＋ Same as left** (the exact unique name; else the same name when only one version exists there; otherwise you pick) / **＋ Other version**. Rows are matched by their **global key** (kept when a mapper is deployed), else by what they map; two possible matches are shown as **Needs manual match**, never guessed. Results: Changed, Only left, Only right, Order differs, Needs manual match, plus settings that differ (a setting only one way of reading reports isn't counted), a plain summary, both read times, filters and **⬇ CSV**. A difference is a fact about configuration, not a confirmed cause. |
+| **Search every Data Mapper** | One box for an object field (`Account.Phone`: which mappers read or write it), a JSON path, a formula word or a filter value, packaged mappers included. Says how many were scanned and what isn't searched. |
+| Elsewhere | **SandShift → Compare**: a Data Mapper row opens on the same changes in words (target now → incoming), with **Show XML lines** for the raw diff. **Metadata → Schema → Fields → Where used** is on every field (standard fields say Salesforce's dependency data covers custom fields only) and offers **Search Data Mappers too**. |
+| Coming next | Integration Procedures, OmniScripts and FlexCards show their count in the org; until their explorers ship, compare and deploy them in SandShift (preset "OmniStudio"). |
+
+---
+
+## 15. Org Info 👁
 
 | You can | Details |
 |---|---|
@@ -498,7 +534,7 @@ For someone who just joined: what the business does, how its records move throug
 
 ---
 
-## 15. App Tab Manager ✏️
+## 16. App Tab Manager ✏️
 
 | You can | Details |
 |---|---|
@@ -509,7 +545,7 @@ For someone who just joined: what the business does, how its records move throug
 
 ---
 
-## 16. SandShift (release center) ✏️ ✨
+## 17. SandShift (release center) ✏️ ✨
 
 Move changes between any two orgs you're logged into in this browser (sandbox → UAT → production, or back). No extra login: open the other org in another tab, then press ↻.
 
@@ -568,7 +604,7 @@ History and snapshots live in this browser (IndexedDB); nothing is uploaded. Cle
 
 Before you deploy, the checks call out profiles (they overwrite), flows (arrive inactive in production unless set otherwise), Apex still using `WITH SECURITY_ENFORCED`, and deletes.
 
-### 16.1 Sandbox Studio 🏖️ ✏️
+### 17.1 Sandbox Studio 🏖️ ✏️
 
 Sandbox manager, run from **production** (sign in to it in this browser as an admin; pick it under *Production org*). Uses the Tooling API (SandboxInfo / SandboxProcess).
 
@@ -586,25 +622,37 @@ Sandbox manager, run from **production** (sign in to it in this browser as an ad
 | 💾 Backups | Metadata snapshot (Apex, components, flows, objects, security) and data of the objects you pick (Bulk API), kept in this browser with storage use shown. **Restore metadata** opens Deploy with a restore plan (validate, then deploy); **Restore data** inserts the records again, parents first, with lookups between restored objects pointed at the new records (createable fields; up to 50,000 rows per object; files, attachments and history aren't restored). Download each object's CSV. |
 | ✅ Post-refresh steps | Run inside the refreshed sandbox (log in to it here), with a progress bar kept per sandbox. **Email deliverability**: open Setup → Deliverability and **Check** whether this sandbox may send email (no email is sent; Salesforce has no API to change it). **".invalid" emails**: list active users and fix the ones you pick. **Scheduled jobs**: list, pause (abort) the picked ones, or re-create production's Apex schedules. **Flows that reach the outside world**: active flows with email alerts, email, callouts or Apex actions, deactivate the picked ones. **Integrations**: named credentials and remote sites with production-looking endpoints flagged (with Setup links), and custom setting values containing the production domain, replaced with the sandbox host for the picked ones. **Who can log in**: freeze everyone outside a public group (type FREEZE). **Restore my backup**, and **your own steps**. Nothing changes without a click and a confirmation. |
 
-## 17. Settings & AI providers
+## 18. Settings & AI providers
 
 | Setting | Details |
 |---|---|
+| **What can SaralForce do?** | The **Explore features** page of Settings, next to the **Settings** page (Settings opens on it right after install; the panel's **?** → **What can SaralForce do?** opens it too). Pick who you are — **Admin**, **Developer**, **Release manager**, **Business analyst** — or search **I want to…** ("compare two profiles", "find unused fields"). Each tile opens a spotlight: a screenshot where each of its three how-to steps has a number on the control it talks about, and the step you point at (or the next one, every few seconds) is boxed and the rest dimmed, and **Try it in your org ↗** when Settings was opened from the panel (it opens SaralForce on that tool). Explored features get a ✓ and a ring counts them. **Set up AI in 4 steps** starts the AI setup tour. |
 | Providers | **Free (test)**, **OpenAI**, **Anthropic Claude**, **Google Gemini**, **OpenRouter**, any **OpenAI-compatible** endpoint. |
 | **Free (test)** | Try the ✨ features with no key and no model to pick. Requests go to free public OpenAI-compatible endpoints — **LLM7** (`api.llm7.io`), then **Pollinations** (`text.pollinations.ai`), then **Cehpoint** (`ai-api.cehpoint.co.in`) — and move to the next one automatically when one errors, times out or hits its rate limit (a failing endpoint rests for a minute; the one that last worked goes first). It never switches after a reply has started streaming, after a cancel, or when a reply was cut off. **Save settings** asks for access to all three hosts at once; **Test connection** tries each and shows which answered and how fast. The AI usage note names the endpoint that answered. For testing only: these are third-party services, so prompts (SOQL, metadata, log excerpts) go to them — use your own key for real org data. |
 | AI is optional | The Settings page opens with a note: every core tool works with just your Salesforce login; AI only adds the ✨ helpers. The AI assistant card shows **Ready** or **Not set up**. |
 | Key & model | Pick a provider tile, paste your API key (**Get a key ↗** links to the provider), pick a model; **Refresh list** loads the models your key can use. **Save settings**, **Test connection**, **Remove key**. |
 | Without a key | Everything except ✨ features works. |
-| **AI usage** | After every ✨ request a small note fades in for a few seconds (hover keeps it) with the tokens used — input, output, total — and the time. Click it, or **?** → **AI usage**, for every call of this session with the exact input (system and user messages) and output, copyable, plus today and all-time token totals. The text is kept only until the panel is closed; totals are numbers only. Turn the note off in Settings → Preferences. Tokens marked ≈ are estimated when a provider reports none. |
+| **AI usage** | After every ✨ request a small note fades in for a few seconds (hover keeps it) with the tokens used — input, output, cached, total — and the time. Click it, or **?** → **AI usage**, for every call of this session with the exact input (system and user messages) and output, copyable. The text is kept only until the panel is closed. Turn the note off in Settings → Preferences. Tokens marked ≈ are estimated when a provider reports none. |
+| **AI usage & cost** | Settings card (also **?** → **AI usage** → **Totals & cost**): tokens and an estimated cost for today, 7 days, 30 days and all time; average tokens per request and the share of input read from the provider's cache; a 30-day bar chart (hover a day, or open it as a table); where the tokens go by feature; a by-model table (calls, input, cached, output, cost); and **Ways to save** tips from your own numbers (for example: one feature uses most tokens → Lean mode; a cheaper model of the same provider would cost a fraction). Day-by-day numbers are kept for 90 days; only numbers are saved, never what was sent. |
+| Cost estimate | From each provider's list price per million tokens (input, cached input, output; dated price changes included), checked on the date shown on the card. Free (test) is free; models with no published price show "no price" until you set **Your price for <model>** (empty fields keep the list price). |
+| Token savers | **Prompt caching** is automatic: long Claude instructions are marked for Claude's cache (repeats cost a tenth); OpenAI and Gemini cache repeated prompt starts themselves. **Reuse identical answers** (on by default): the exact same request in the same panel within 30 minutes shows the earlier answer for 0 tokens. **Lean mode** (off by default): shorter context (debug-log excerpts halved) and shorter answers. **Ask before big requests**: over the limit you set (default 20,000 input tokens; 0 = never) SaralForce shows the size and estimated cost and waits for **Send**. |
 | Preferences | Success celebration animation; open the Inspector in a new tab (switch). |
 | Tours | Each tour shows automatically only once; replay any of them from **?**. |
 
 ---
 
-## 18. Safety, privacy and limits
+## 19. Safety, privacy and limits
 
 - **Your data stays yours** — no accounts, analytics or tracking. Org data goes to your AI
-  provider **only** when you press an ✨ button.
+  provider **only** when you press an ✨ button, and then only what that feature needs: your text
+  plus schema, log excerpts, error messages or metadata summaries depending on the feature.
+  **Free (test)** sends it to public third-party services, so use your own key for real org data.
+- **Where things are kept** — AI keys and the GitHub token are stored in this browser's extension
+  storage. SandShift history, snapshots and Sandbox Studio backups (which can hold record data) are
+  kept unencrypted in this browser's IndexedDB until you delete them; storage use is shown.
+- **Same-org panel** — the panel only opens inside a page of the org it works with: a page of
+  another org (or a page that fakes a session cookie) can't embed it, and the launcher ignores
+  clicks made by page scripts.
 - **Confirmations** before destructive or account-level actions: removing permission
   sets, freezing users, resetting passwords, approving/rejecting, deleting records,
   logs or custom metadata, import deletes, job cancels.
@@ -617,7 +665,7 @@ Sandbox manager, run from **production** (sign in to it in this browser as an ad
 
 ---
 
-## 19. Quick "can I…?" answers
+## 20. Quick "can I…?" answers
 
 | Question | Answer |
 |---|---|

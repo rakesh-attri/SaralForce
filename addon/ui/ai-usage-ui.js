@@ -5,6 +5,11 @@ import {
   USAGE_EVENT, aiUsageLog, clearAiUsageLog, sessionTotals, savedTotals, showUsageToast, formatUsage
 } from "../core/ai-usage.js";
 import {safeCopyText} from "../utils.js";
+import {priceFor, costOf, formatCost} from "../core/ai-pricing.js";
+import {getSetting} from "../core/storage.js";
+import {UsageDashboard, PRICE_OVERRIDES_KEY} from "./usage-dashboard.js";
+import {setLargeRequestGuard} from "../core/llm.js";
+import {confirmDialog} from "./confirm.js";
 
 const h = React.createElement;
 const OPEN_EVENT = "ff-ai-usage-open";
@@ -82,6 +87,7 @@ function Row({entry, open, onToggle}) {
 
 function Drawer({focusId, onClose}) {
   const [, setTick] = React.useState(0);
+  const [view, setView] = React.useState("session");
   const [openId, setOpenId] = React.useState(focusId);
   React.useEffect(() => setOpenId(focusId), [focusId]);
   React.useEffect(() => {
@@ -105,10 +111,14 @@ function Drawer({focusId, onClose}) {
         h("div", {className: "aiu-stat"}, h("b", null, fmt(s.total)), h("span", null, `this session · ${s.calls} call${s.calls === 1 ? "" : "s"}`)),
         h("div", {className: "aiu-stat"}, h("b", null, fmt(saved.today.total)), h("span", null, `today · ${saved.today.calls} calls`)),
         h("div", {className: "aiu-stat"}, h("b", null, fmt(saved.all.total)), h("span", null, `all time · ${saved.all.calls} calls`))),
-      h("div", {className: "aiu-bar"},
+      h("div", {className: "aiu-views", role: "tablist"},
+        [["session", "This session"], ["totals", "Totals & cost"]].map(([id, label]) => h("button", {key: id, type: "button", role: "tab", "aria-selected": view === id,
+          className: "insp-chip rel-chip" + (view === id ? " on" : ""), onClick: () => setView(id)}, label))),
+      view === "totals" ? h("div", {className: "aiu-totals"}, h(UsageDashboard, {compact: false})) : null,
+      view === "session" && h("div", {className: "aiu-bar"},
         h("span", {className: "aiu-note"}, "Input and output text is kept only until this panel is closed or reloaded."),
         list.length > 0 && h("button", {type: "button", className: "field-action-btn", onClick: () => { clearAiUsageLog(); setOpenId(null); }}, "Clear")),
-      list.length === 0
+      view !== "session" ? null : list.length === 0
         ? h("div", {className: "aiu-empty"}, "No AI requests yet in this session. Use any ✨ feature and it appears here.")
         : h("ul", {className: "aiu-list"}, list.map(e => h(Row, {
           key: e.id, entry: e, open: openId === e.id,
@@ -143,6 +153,16 @@ export function AiUsageLayer() {
 // Mount the layer once on this page (its own root, above everything).
 export function mountAiUsage() {
   if (typeof document === "undefined" || document.getElementById("sfoc-ai-usage")) return;
+  // Ask before a request bigger than the limit set in Settings → AI usage.
+  setLargeRequestGuard(({tokens, feature, model}) => {
+    const price = priceFor(model, new Date().toISOString().slice(0, 10), getSetting(PRICE_OVERRIDES_KEY, {}) || {});
+    const cost = price ? ` (about ${formatCost(costOf({input: tokens, output: 0}, price))} before the answer)` : "";
+    return confirmDialog({
+      title: "Send a large AI request?",
+      message: `${feature} would send about ${fmt(tokens)} tokens${cost} to ${model || "your AI provider"}. That's above your limit (Settings → AI usage). Send it anyway?`,
+      confirmLabel: "Send", cancelLabel: "Cancel"
+    });
+  });
   const el = document.createElement("div");
   el.id = "sfoc-ai-usage";
   document.body.appendChild(el);

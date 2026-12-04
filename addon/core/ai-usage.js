@@ -18,7 +18,8 @@ export function usageFromOpenAI(u) {
   const input = n(u.prompt_tokens ?? u.input_tokens);
   const output = n(u.completion_tokens ?? u.output_tokens);
   const reasoning = n(u.completion_tokens_details && u.completion_tokens_details.reasoning_tokens);
-  return input || output ? {input, output, reasoning} : null;
+  const cached = n((u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens) ?? (u.input_tokens_details && u.input_tokens_details.cached_tokens));
+  return input || output ? {input, output, reasoning, cached} : null;
 }
 
 // Claude: usage.{input_tokens, output_tokens} (+ cache reads count as input).
@@ -26,7 +27,7 @@ export function usageFromClaude(u) {
   if (!u || typeof u !== "object") return null;
   const input = n(u.input_tokens) + n(u.cache_read_input_tokens) + n(u.cache_creation_input_tokens);
   const output = n(u.output_tokens);
-  return input || output ? {input, output, reasoning: 0} : null;
+  return input || output ? {input, output, reasoning: 0, cached: n(u.cache_read_input_tokens)} : null;
 }
 
 // Gemini: usageMetadata.{promptTokenCount, candidatesTokenCount, thoughtsTokenCount}.
@@ -35,7 +36,7 @@ export function usageFromGemini(u) {
   const input = n(u.promptTokenCount);
   const reasoning = n(u.thoughtsTokenCount);
   const output = n(u.candidatesTokenCount) + reasoning;
-  return input || output ? {input, output, reasoning} : null;
+  return input || output ? {input, output, reasoning, cached: n(u.cachedContentTokenCount)} : null;
 }
 
 // Rough token count when the provider reports none: about 4 characters a token.
@@ -46,17 +47,18 @@ export function estimateTokens(text) {
 
 // ── One recorded call ───────────────────────────────────────────────────────
 
-export function buildEntry({feature, provider, model, messages, reply, usage, ms, error, cancelled}, at = Date.now(), id = at) {
+export function buildEntry({feature, provider, model, messages, reply, usage, ms, error, cancelled, reused}, at = Date.now(), id = at) {
   const inputText = (messages || []).map(m => m && m.content).join("\n");
   const estimated = !usage;
-  const input = usage ? usage.input : estimateTokens(inputText);
-  const output = usage ? usage.output : estimateTokens(reply);
+  // A reused answer (same request earlier in this session) cost nothing.
+  const input = reused ? 0 : usage ? usage.input : estimateTokens(inputText);
+  const output = reused ? 0 : usage ? usage.output : estimateTokens(reply);
   return {
     id, at,
     feature: feature || "AI request",
     provider: provider || "", model: model || "",
-    input, output, reasoning: usage ? usage.reasoning || 0 : 0,
-    total: input + output, estimated,
+    input, output, reasoning: usage ? usage.reasoning || 0 : 0, cached: usage ? usage.cached || 0 : 0,
+    total: input + output, estimated: estimated && !reused, reused: !!reused,
     ms: Math.max(0, Math.round(ms || 0)),
     status: cancelled ? "cancelled" : error ? "error" : "ok",
     error: error ? String(error).slice(0, 500) : null,
@@ -71,7 +73,8 @@ const fmt = v => Number(v || 0).toLocaleString("en-US");
 export function formatUsage(e) {
   const secs = e.ms >= 1000 ? `${(e.ms / 1000).toFixed(1)} s` : `${e.ms} ms`;
   const tokens = `${e.estimated ? "≈ " : ""}${fmt(e.input)} in · ${fmt(e.output)} out · ${fmt(e.total)} tokens`;
-  const tail = e.status === "error" ? " · failed" : e.status === "cancelled" ? " · cancelled" : "";
+  if (e.reused) return `${e.feature} · reused an identical earlier answer · 0 tokens`;
+  const tail = (e.cached ? ` · ${fmt(e.cached)} cached` : "") + (e.status === "error" ? " · failed" : e.status === "cancelled" ? " · cancelled" : "");
   return `${e.feature} · ${tokens} · ${secs}${tail}`;
 }
 
@@ -101,22 +104,49 @@ export function dayKey(at) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-// Saved totals: {day, today:{calls,total}, all:{calls,total}}; a new day resets "today".
+// Saved totals (numbers only, never text):
+//   {day, today: {calls, total}, all: {calls, total, input, output, cached, reused},
+//    days: {"YYYY-MM-DD": {calls, input, output, cached, reused,
+//           f: {feature: {calls, tokens}}, m: {"provider|model": {calls, input, output, cached}}}}}
+// "days" keeps the last KEEP_DAYS days. Older saves ({day, today, all}) carry over.
+export const KEEP_DAYS = 90;
+const zero = () => ({calls: 0, input: 0, output: 0, cached: 0, reused: 0});
 export function addToTotals(totals, entry) {
   const t = totals && typeof totals === "object" ? totals : {};
   const day = dayKey(entry.at);
   const today = t.day === day ? t.today || {calls: 0, total: 0} : {calls: 0, total: 0};
-  const all = t.all || {calls: 0, total: 0};
+  const all = {...zero(), total: 0, ...(t.all || {})};
+  const days = {...(t.days || {})};
+  const d = {...zero(), f: {}, m: {}, ...(days[day] || {})};
+  const add = (o, e) => ({calls: (o.calls || 0) + 1, input: (o.input || 0) + (e.input || 0), output: (o.output || 0) + (e.output || 0), cached: (o.cached || 0) + (e.cached || 0)});
+  Object.assign(d, add(d, entry));
+  if (entry.reused) d.reused = (d.reused || 0) + 1;
+  const fk = entry.feature || "AI request";
+  d.f = {...d.f, [fk]: {calls: ((d.f[fk] || {}).calls || 0) + 1, tokens: ((d.f[fk] || {}).tokens || 0) + (entry.total || 0)}};
+  const mk = `${entry.provider || "?"}|${entry.model || "?"}`;
+  if (!entry.reused) d.m = {...d.m, [mk]: add(d.m[mk] || {}, entry)};
+  days[day] = d;
+  const keys = Object.keys(days).sort();
+  for (const k of keys.slice(0, Math.max(0, keys.length - KEEP_DAYS))) delete days[k];
   return {
     day,
     today: {calls: today.calls + 1, total: today.total + entry.total},
-    all: {calls: all.calls + 1, total: all.total + entry.total}
+    all: {...add(all, entry), total: (all.total || 0) + (entry.total || 0), reused: (all.reused || 0) + (entry.reused ? 1 : 0)},
+    days
   };
+}
+
+export function savedTotalsRaw() {
+  return getSetting(USAGE_TOTALS_KEY, null) || {};
 }
 
 export function savedTotals(now = Date.now()) {
   const t = getSetting(USAGE_TOTALS_KEY, null) || {};
-  const today = t.day === dayKey(now) ? t.today || {calls: 0, total: 0} : {calls: 0, total: 0};
+  const key = dayKey(now);
+  const d = t.days && t.days[key];
+  // The day record is the same source the Totals view uses; older saves only have `today`.
+  const today = d ? {calls: d.calls || 0, total: (d.input || 0) + (d.output || 0)}
+    : t.day === key ? t.today || {calls: 0, total: 0} : {calls: 0, total: 0};
   return {today, all: t.all || {calls: 0, total: 0}};
 }
 

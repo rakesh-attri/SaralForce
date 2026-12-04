@@ -150,7 +150,8 @@ export function loadCatalog(conn) {
 // queries: [{type, folder?}] → rows with dates and authors (managed skipped).
 // rows.skipped: [{type, folder, message}] for queries Salesforce refused (a
 // type this org doesn't have), so callers can say the listing is incomplete.
-export async function listMetadata(conn, queries, {signal, onProgress} = {}) {
+// includeManaged: also packaged components (read-only explorers; SandShift leaves it off).
+export async function listMetadata(conn, queries, {signal, onProgress, includeManaged = false} = {}) {
   const rows = [];
   rows.skipped = [];
   const skip = (q, e) => rows.skipped.push({type: q.type, folder: q.folder || "", message: (e && e.message) || ""});
@@ -179,7 +180,7 @@ export async function listMetadata(conn, queries, {signal, onProgress} = {}) {
         }
       }
     }
-    for (const doc of docs) for (const r of resultObjs(doc)) if (keepListRow(r)) rows.push(r);
+    for (const doc of docs) for (const r of resultObjs(doc)) if (includeManaged ? !!(r && r.fullName) : keepListRow(r)) rows.push(r);
     n++;
     if (onProgress) onProgress(n, groups.length);
   }
@@ -188,7 +189,7 @@ export async function listMetadata(conn, queries, {signal, onProgress} = {}) {
 
 // Lists the given types, walking folders for folder-based types.
 // Returns Map(compKey → {type, fullName, lastModifiedDate, lastModifiedByName, …}).
-export async function listComponents(conn, types, {signal, onProgress} = {}) {
+export async function listComponents(conn, types, {signal, onProgress, includeManaged = false} = {}) {
   const plain = [];
   const folderTypes = [];
   const settings = [];
@@ -219,7 +220,7 @@ export async function listComponents(conn, types, {signal, onProgress} = {}) {
     }
   }
   const real = queries.filter(q => !q.folderRow);
-  const rows = await listMetadata(conn, real, {signal, onProgress});
+  const rows = await listMetadata(conn, real, {signal, onProgress, includeManaged});
   for (const s of rows.skipped) skippedTypes.add(s.type);
   for (const q of queries) if (q.folderRow) rows.push(q.folderRow);
   rows.push(...settings);
@@ -230,7 +231,8 @@ export async function listComponents(conn, types, {signal, onProgress} = {}) {
     out.set(compKey(type, r.fullName), {
       type, fullName: r.fullName, isFolder: !!r.isFolder,
       lastModifiedDate: r.lastModifiedDate || "", lastModifiedByName: r.lastModifiedByName || "",
-      createdDate: r.createdDate || "", createdByName: r.createdByName || "", id: r.id || "", synthetic: !!r.synthetic
+      createdDate: r.createdDate || "", createdByName: r.createdByName || "", id: r.id || "", synthetic: !!r.synthetic,
+      managed: !!(r.manageableState && r.manageableState !== "unmanaged") || (!r.manageableState && !!r.namespacePrefix)
     });
   }
   return out;
