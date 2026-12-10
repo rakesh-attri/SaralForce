@@ -679,6 +679,13 @@ Picklists can also use an org **global value set**, or depend on a **controlling
 
 ## What's New
 
+### v2.4.4
+- **SandShift source zip in Salesforce DX format** — Package → Source zip (SFDX) gives a DX project (force-app,
+  -meta.xml files, objects split into fields, sfdx-project.json, manifest/package.xml); Metadata zip keeps the
+  Metadata API format
+- **DX layout for more types** — static resources under their real extension, document meta files, object
+  translations and bots split into folders (Git commits too)
+
 ### v2.4.3
 - **AI Builder builds more** — records of any object ("create a new account with name Saralforce", lookups by name),
   permission sets with object and field access and assignments, and public groups or queues; when nothing matches it

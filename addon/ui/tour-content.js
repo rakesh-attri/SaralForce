@@ -70,6 +70,14 @@ export const SETTINGS_TOUR = {
 // Highlights per release, shown once after an update (newest first).
 export const RELEASE_NOTES = [
   {
+    version: "2.4.4",
+    title: "What's new in SaralForce 2.4.4",
+    items: [
+      "SandShift → Package: Source zip (SFDX) now downloads a real Salesforce DX project: force-app with -meta.xml files (permission sets, profiles, layouts, flows and more), objects split into fields, plus sfdx-project.json and manifest/package.xml. Metadata zip keeps the Metadata API format.",
+      "Git commits and source zips handle static resources, documents, object translations and bots the way Salesforce DX does."
+    ]
+  },
+  {
     version: "2.4.3",
     title: "What's new in SaralForce 2.4.3",
     items: [
