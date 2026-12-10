@@ -105,7 +105,7 @@ const OPP_DESCRIBE = (() => {
       f("IsClosed", "boolean", "Closed"), f("IsWon", "boolean", "Won"), f("OwnerId", "reference", "Owner ID", {referenceTo: ["User"], relationshipName: "Owner"}),
       f("Type", "picklist", "Opportunity Type", {picklistValues: ["New Business", "Existing Business"].map(v => ({value: v, label: v, active: true}))}),
       f("LeadSource", "picklist", "Lead Source", {picklistValues: ["Web", "Partner", "Phone Inquiry"].map(v => ({value: v, label: v, active: true}))}),
-      f("CreatedDate", "datetime", "Created Date")]};
+      f("NextStep", "string", "Next Step"), f("CreatedDate", "datetime", "Created Date", {createable: false, updateable: false})]};
 })();
 
 // ── Running a report (good enough for a preview) ──────────────────────

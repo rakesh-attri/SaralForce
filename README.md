@@ -141,6 +141,28 @@ sales reps showing their recently closed opportunities".
 
 <img src="docs/screenshots/ai-builder.png" alt="AI Builder: a plain-words report request answered with three quick questions" width="720">
 
+### ⚡ AI Flows ✨
+
+A third Builder tab (next to the Object Builder and the AI Builder) that builds real Salesforce Flows from plain English,
+modelled on Salesforce's own "Build flows with AI".
+
+- **Describe it** or pick a sample (Salesforce's four: update related records, send a notification, send an email,
+  update records on a schedule; plus default values before save and stop bad data).
+- **Approve the plan**: what the flow does, when it runs and each step, with up to three questions; **Create Flow** or **Edit Plan**.
+- **See the real flow**: the diagram is drawn from the generated Flow metadata (Start, Get Records, Decision,
+  Assignment, Create / Update / Delete Records, Loop, actions, End, fault paths); click a step for its settings, read the
+  steps in plain words, or copy the Flow XML.
+- **Record-triggered** (before or after save, create / update / delete), **scheduled** and **autolaunched** flows; Get / Create /
+  Update / Delete Records, Decision, Assignment, Loop, Send Email, Post to Chatter, custom notification, Subflow, Custom Error.
+- **Checked before saving**: fields, picklist values, references, before-save rules and unreachable steps, with **Fix it**;
+  **Validate in Salesforce** runs a validate-only deploy (nothing saved).
+- **Chat about the flow** in **Plan first** (proposes the changes: Apply or Discard) or **Do it** mode; problems that block
+  saving are shown above it with **Fix it**. **Open Salesforce's Flow AI ↗** copies the instructions into Salesforce's own builder.
+- **Save** as a Draft (inactive), then **Open in Salesforce** (that exact version in Flow Builder), **Activate** (typed confirm)
+  or **Undo**. Only object and field names go to the AI, never record data.
+
+<img src="docs/screenshots/ai-flows.png" alt="AI Flows: a Send an Email flow drawn from its Flow metadata, with the selected decision's settings" width="720">
+
 ### Records
 
 - 👁 **Detects the record** on the current Salesforce page; **↻ Reload page** follows you when

@@ -39,7 +39,7 @@ const soapCtx = () => ({conn: {instanceHostname: sfConn.instanceHostname, sessio
   delay: ms => new Promise(r => setTimeout(r, ms))});
 
 // Keep the most relevant entries (words of the request first), capped.
-function trimByRelevance(entries, text, label, max) {
+export function trimByRelevance(entries, text, label, max) {
   if (entries.length <= max) return entries;
   return entries.map((e, i) => ({e, i, s: score(text, label(e))}))
     .sort((a, b) => b.s - a.s || a.i - b.i).slice(0, max).sort((a, b) => a.i - b.i).map(x => x.e);
@@ -221,13 +221,13 @@ const createRow = async (object, body) => {
   return r.id;
 };
 const deleteRow = (object, id) => rest(`/sobjects/${encodeURIComponent(object)}/${encodeURIComponent(id)}`, {method: "DELETE", responseType: "text"});
-const allObjects = () => once("sobjects", async () => {
+export const allObjects = () => once("sobjects", async () => {
   const r = await rest("/sobjects/");
   return (r.sobjects || []).filter(o => o.queryable && o.layoutable !== false && o.createable !== false)
     .map(o => ({name: o.name, label: o.label, plural: o.labelPlural || o.label}));
 });
-const describeOf = object => once("describe:" + object, () => rest(`/sobjects/${encodeURIComponent(object)}/describe`));
-const rankObjects = (all, text, max = 6) => all.map(o => ({o, s: score(text, `${o.label} ${o.plural} ${o.name}`)}))
+export const describeOf = object => once("describe:" + object, () => rest(`/sobjects/${encodeURIComponent(object)}/describe`));
+export const rankObjects = (all, text, max = 6) => all.map(o => ({o, s: score(text, `${o.label} ${o.plural} ${o.name}`)}))
   .filter(x => x.s > 0).sort((a, b) => b.s - a.s).slice(0, max).map(x => x.o);
 // Active users, kept here: names are matched in the browser, never sent to the AI.
 const activeUsers = () => once("users", async () => (await A.soql(

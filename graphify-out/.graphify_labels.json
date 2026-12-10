@@ -1,6 +1,5 @@
 {
   "0": "release-sandboxes.js",
-  "1": "deploy.js",
   "2": "app-tabs.js",
   "4": "App",
   "9": "llm-stream.test.js",
@@ -15,9 +14,7 @@
   "26": "mock-release.js",
   "27": "release-impact.js",
   "29": "metadata-xml.js",
-  "30": "ai.js",
   "31": "manifest.json",
-  "32": "release-manual.js",
   "34": "object-builder-rules.js",
   "39": "sharing-compare.js",
   "42": "soql-complete.js",

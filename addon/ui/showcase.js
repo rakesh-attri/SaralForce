@@ -44,7 +44,7 @@ function Tile({f, seen, onOpen}) {
 function tryUrl(f, host) {
   if (!host || f.tab === "settings") return null;
   const q = `host=${encodeURIComponent(host)}`;
-  if (f.tab === "builder") return `object-creator.html?${q}&view=builder${f.id === "ai-builder" ? "&builderTab=ai" : ""}`;
+  if (f.tab === "builder" || f.tab === "flows") return `object-creator.html?${q}&view=builder${f.id === "ai-builder" ? "&builderTab=ai" : f.tab === "flows" ? "&builderTab=flows" : ""}`;
   return `object-creator.html?${q}&view=inspector&openTab=${encodeURIComponent(f.tab)}`;
 }
 
