@@ -472,7 +472,8 @@ Move changes between any two orgs you're logged into in this browser, either way
 #### Package
 
 - The same basket as Metadata → ＋ package.xml: add by name, paste or upload a package.xml or
-  destructiveChanges.xml, and download the package or a source zip. Save drafts and load them later.
+  destructiveChanges.xml, and download the package as a **Salesforce DX source zip** (force-app, -meta.xml files,
+  objects split into fields; opens in VS Code and deploys with sf) or a **Metadata API zip**. Save drafts and load them later.
 
 #### Validate and deploy
 
@@ -677,6 +678,13 @@ Picklists can also use an org **global value set**, or depend on a **controlling
 **history tracking** and **help text**.
 
 ## What's New
+
+### v2.4.4
+- **SandShift source zip in Salesforce DX format** — Package → Source zip (SFDX) gives a DX project (force-app,
+  -meta.xml files, objects split into fields, sfdx-project.json, manifest/package.xml); Metadata zip keeps the
+  Metadata API format
+- **DX layout for more types** — static resources under their real extension, document meta files, object
+  translations and bots split into folders (Git commits too)
 
 ### v2.4.3
 - **AI Builder builds more** — records of any object ("create a new account with name Saralforce", lookups by name),

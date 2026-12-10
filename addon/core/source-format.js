@@ -2,7 +2,7 @@
 // so releases and snapshots can be committed to Git and a Git branch can be
 // deployed. Pure: works on components (deploy.js componentsFromZip shape)
 // and plain file maps.
-import {TYPE_BY_NAME, METADATA_TYPES, assembleParentFile, componentsFromZip, compKey, pathToComponent} from "./deploy.js";
+import {TYPE_BY_NAME, METADATA_TYPES, assembleParentFile, componentsFromZip, compKey, pathToComponent, topLevelElements} from "./deploy.js";
 
 // Parent files kept whole in source format (workflows, sharing rules…):
 // their children are put back into one file.
@@ -45,6 +45,44 @@ function docToChild(tag, xml) {
   return `<${tag}>${inner}</${tag}>`;
 }
 
+// ── Types Salesforce DX splits or renames (source-deploy-retrieve layout) ──
+// Static resources keep their content under its real extension (from the
+// contentType in the meta file) instead of ".resource".
+const RESOURCE_EXT = {"application/zip": "zip", "application/x-zip-compressed": "zip", "text/css": "css", "application/javascript": "js",
+  "application/x-javascript": "js", "text/javascript": "js", "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/svg+xml": "svg",
+  "image/x-icon": "ico", "application/json": "json", "text/plain": "txt", "text/html": "html", "application/pdf": "pdf", "application/xml": "xml",
+  "text/xml": "xml", "text/csv": "csv", "font/woff": "woff", "font/woff2": "woff2", "application/font-woff": "woff"};
+export function resourceExt(metaText) {
+  const m = /<contentType>\s*([^<\s]+)\s*<\/contentType>/.exec(String(metaText || ""));
+  return (m && RESOURCE_EXT[m[1].toLowerCase()]) || "bin";
+}
+
+// Parent files DX splits into a folder: one file per child element.
+//   CustomObjectTranslation: <fields> → Name.fieldTranslation-meta.xml (keyed by <name>)
+//   Bot: <botVersions> → v1.botVersion-meta.xml (keyed by <fullName>)
+const SPLIT_PARENTS = {
+  CustomObjectTranslation: {suffix: "objectTranslation", tag: "fields", key: "name", childRoot: "CustomFieldTranslation", childSuffix: "fieldTranslation"},
+  Bot: {suffix: "bot", tag: "botVersions", key: "fullName", childRoot: "BotVersion", childSuffix: "botVersion"}
+};
+const SPLIT_BY_DIR = {objectTranslations: "CustomObjectTranslation", bots: "Bot"};
+
+function splitParent(spec, xml) {
+  const text = String(xml);
+  const els = topLevelElements(text);
+  const children = [];
+  const keep = [];
+  for (const el of els) {
+    const part = text.slice(el.start, el.end);
+    if (el.tag === spec.tag) {
+      const k = (new RegExp(`<${spec.key}>([^<]*)</${spec.key}>`).exec(part) || [])[1] || `item${children.length + 1}`;
+      children.push({name: k, doc: childToDoc(spec.childRoot, part)});
+    } else keep.push(part);
+  }
+  const root = (/<([A-Za-z_][\w.:-]*)[^>?]*>/.exec(text.replace(/^\s*<\?xml[^>]*\?>/, "")) || [])[1] || "";
+  const parent = `${XML_HEAD}<${root} ${NS}>\n    ${keep.map(p => p.trim()).join("\n    ")}\n</${root}>\n`;
+  return {parent, children};
+}
+
 // comps → Map(sourcePath → string | Uint8Array)
 export function toSourceFiles(comps, base = "force-app/main/default") {
   const out = new Map();
@@ -80,6 +118,26 @@ export function toSourceFiles(comps, base = "force-app/main/default") {
       }
       const def = TYPE_BY_NAME[c.type];
       const dir = path.split("/")[0];
+      // Static resource content: Name.<real extension>.
+      if (c.type === "StaticResource" && /\.resource$/.test(path)) {
+        const meta = c.files[path + "-meta.xml"];
+        out.set(joinPath(base, path.replace(/\.resource$/, "." + resourceExt(meta))), raw || text);
+        continue;
+      }
+      // Document meta: Pic.png-meta.xml → Pic.document-meta.xml.
+      if (c.type === "Document" && /\.[^/.]+-meta\.xml$/.test(path) && path.split("/").length > 2) {
+        out.set(joinPath(base, path.replace(/\.[^/.]+-meta\.xml$/, ".document-meta.xml")), raw || text);
+        continue;
+      }
+      // Object translations and bots: a folder, one file per child.
+      const split = SPLIT_PARENTS[c.type];
+      if (split && path.endsWith("." + split.suffix)) {
+        const {parent, children} = splitParent(split, text);
+        const name = c.fullName;
+        out.set(joinPath(base, `${dir}/${name}/${name}.${split.suffix}-meta.xml`), parent);
+        for (const ch of children) out.set(joinPath(base, `${dir}/${name}/${ch.name}.${split.childSuffix}-meta.xml`), ch.doc);
+        continue;
+      }
       if (def && def.folder && FOLDER_SUFFIX[dir] && /^[^/]+\/[^/]+-meta\.xml$/.test(path) && !c.fullName.includes("/")) {
         out.set(joinPath(base, path.replace(/-meta\.xml$/, `.${FOLDER_SUFFIX[dir]}-meta.xml`)), raw || text);
         continue;
@@ -156,6 +214,9 @@ export function sourceToMdapi(files, decode, {ignore = null} = {}) {
     if (!objects.has(name)) objects.set(name, {parent: "", children: []});
     return objects.get(name);
   };
+  const splits = new Map(); // "dir/name" → {type, parent, children: []}
+  const docMetas = []; // [folderPath, name, bytes]: Pic.document-meta.xml
+  const docContent = new Map(); // "documents/F/Pic" → "Pic.png"
   for (const [path, bytes] of files) {
     const parts = path.split("/");
     if (!isTypeDir(parts[0])) continue;
@@ -172,6 +233,22 @@ export function sourceToMdapi(files, decode, {ignore = null} = {}) {
     if (parts[0] === "labels") {
       mdapi.set("labels/CustomLabels.labels", bytes);
       continue;
+    }
+    // Object translations and bots: the folder's files back into one file.
+    const splitType = SPLIT_BY_DIR[parts[0]];
+    if (splitType && parts.length === 3) {
+      const spec = SPLIT_PARENTS[splitType];
+      const key = parts[0] + "/" + parts[1];
+      if (!splits.has(key)) splits.set(key, {type: splitType, parent: "", children: []});
+      if (parts[2] === `${parts[1]}.${spec.suffix}-meta.xml`) splits.get(key).parent = decode(bytes);
+      else if (parts[2].endsWith(`.${spec.childSuffix}-meta.xml`)) splits.get(key).children.push(docToChild(spec.tag, decode(bytes)));
+      else mdapi.skipped.push(path);
+      continue;
+    }
+    // Documents: Pic.document-meta.xml goes back next to its content as Pic.png-meta.xml.
+    if (parts[0] === "documents" && parts.length >= 3) {
+      if (path.endsWith(".document-meta.xml")) { docMetas.push([parts.slice(0, -1).join("/"), parts[parts.length - 1].replace(/\.document-meta\.xml$/, ""), bytes]); continue; }
+      if (!path.endsWith("-meta.xml")) docContent.set(path.replace(/\.[^/.]+$/, ""), parts[parts.length - 1]);
     }
     if (parts[0] === "staticresources") {
       // DX keeps the content as Name.<ext> or an expanded Name/ folder.
@@ -192,6 +269,16 @@ export function sourceToMdapi(files, decode, {ignore = null} = {}) {
     else mdapi.set(path, bytes);
   }
   for (const [name, inner] of resourceDirs) mdapi.set(`staticresources/${name}.resource`, writeZip(inner));
+  for (const [folder, name, bytes] of docMetas) {
+    const file = docContent.get(`${folder}/${name}`);
+    mdapi.set(`${folder}/${file || name}-meta.xml`, bytes);
+  }
+  for (const [key, sp] of splits) {
+    const spec = SPLIT_PARENTS[sp.type];
+    const root = sp.type === "Bot" ? "Bot" : "CustomObjectTranslation";
+    const parentInner = sp.parent ? sp.parent : "";
+    mdapi.set(`${key}.${spec.suffix}`, assembleParentFile(root, parentInner, sp.children));
+  }
   for (const [name, o] of objects) {
     const parentInner = o.parent ? o.parent : "";
     mdapi.set(`objects/${name}.object`, assembleParentFile("CustomObject", parentInner, o.children));
@@ -227,6 +314,10 @@ export function sourcePathType(rel) {
     return null;
   }
   if (parts[0] === "labels") return {type: "CustomLabel", fullName: "*"};
+  if (SPLIT_BY_DIR[parts[0]] && parts.length === 3) return {type: SPLIT_BY_DIR[parts[0]], fullName: parts[1]};
+  if (parts[0] === "documents" && parts.length >= 3 && rel.endsWith(".document-meta.xml")) {
+    return {type: "Document", fullName: parts.slice(1).join("/").replace(/\.document-meta\.xml$/, "")};
+  }
   if (parts[0] === "staticresources" && parts.length >= 2) return {type: "StaticResource", fullName: parts[1].replace(/\.resource-meta\.xml$/, "").replace(/\.[^.]+$/, "")};
   const folderSuffix = FOLDER_SUFFIX[parts[0]];
   if (folderSuffix && parts.length === 2 && rel.endsWith(`.${folderSuffix}-meta.xml`)) {
@@ -236,4 +327,17 @@ export function sourcePathType(rel) {
   const def = METADATA_TYPES.find(t => t.dir === parts[0]);
   const mdapi = def && !def.meta && !def.bundle ? rel.replace(/-meta\.xml$/, "") : rel;
   return pathToComponent(mdapi);
+}
+
+// A retrieved Metadata API zip (Map path → bytes) as a Salesforce DX project:
+// force-app/main/default/… in source format, sfdx-project.json and
+// manifest/package.xml, ready to open in VS Code or deploy with sf.
+export function sourceProject(mdapiFiles, decode, {packageXml = "", apiVersion = ""} = {}) {
+  const files = new Map([...mdapiFiles].filter(([p]) => !/(^|\/)package\.xml$/.test(p)).map(([p, b]) => [p.replace(/^unpackaged\//, ""), b]));
+  const comps = componentsFromZip(files, decode);
+  const out = toSourceFiles(comps, "force-app/main/default");
+  out.set("sfdx-project.json", JSON.stringify({packageDirectories: [{path: "force-app", default: true}], namespace: "",
+    sfdcLoginUrl: "https://login.salesforce.com", sourceApiVersion: String(apiVersion || "")}, null, 2) + "\n");
+  if (packageXml) out.set("manifest/package.xml", packageXml);
+  return out;
 }
