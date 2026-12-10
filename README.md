@@ -472,7 +472,8 @@ Move changes between any two orgs you're logged into in this browser, either way
 #### Package
 
 - The same basket as Metadata → ＋ package.xml: add by name, paste or upload a package.xml or
-  destructiveChanges.xml, and download the package or a source zip. Save drafts and load them later.
+  destructiveChanges.xml, and download the package as a **Salesforce DX source zip** (force-app, -meta.xml files,
+  objects split into fields; opens in VS Code and deploys with sf) or a **Metadata API zip**. Save drafts and load them later.
 
 #### Validate and deploy
 

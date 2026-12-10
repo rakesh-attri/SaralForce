@@ -5,7 +5,8 @@ import {
   METADATA_TYPES, allTypes
 } from "../../core/deploy.js";
 import {buildPackageXml, packageCount} from "../../core/metadata.js";
-import {writeZip} from "../../core/zip.js";
+import {writeZip, bytesToText} from "../../core/zip.js";
+import {sourceProject} from "../../core/source-format.js";
 import {apiVersion} from "../../inspector.js";
 import {listComponents, retrieve, queryAll, loadCatalog} from "../shared/deploy-api.js";
 import {downloadText} from "../shared/csv.js";
@@ -399,13 +400,22 @@ function PackageView({goTo}) {
     setPaste("");
     setMsg(`Loaded ${keysFromMembers(m).length} item(s).`);
   };
-  const sourceZip = async () => {
+  // format "source": a Salesforce DX project (force-app/…, -meta.xml names,
+  // objects split into fields…); "mdapi": the zip as Salesforce returns it.
+  const sourceZip = async (format = "source") => {
     if (!source) return;
     setBusy(true); setErr(""); setMsg("");
     try {
       const res = await retrieve(source.conn, pkg, {onProgress: s => setMsg(`Retrieving from ${source.name}… ${s}`)});
-      downloadBytes(`${source.name.replace(/[^\w-]+/g, "_")}-source.zip`, writeZip(res.files));
-      setMsg(`Downloaded ${res.files.size} file(s) from ${source.name}.` + (res.messages.length ? ` ${res.messages.length} note(s) from Salesforce.` : ""));
+      // The org's type catalog tells documents, translations and the rest apart.
+      if (format === "source") await loadCatalog(source.conn);
+      const base = source.name.replace(/[^\w-]+/g, "_");
+      const files = format === "source"
+        ? sourceProject(res.files, bytesToText, {packageXml: buildPackageXml(pkg, apiVersion), apiVersion})
+        : res.files;
+      downloadBytes(`${base}-${format === "source" ? "source" : "mdapi"}.zip`, writeZip(files));
+      setMsg(`Downloaded ${files.size} file(s) from ${source.name} ${format === "source" ? "in Salesforce DX source format" : "in Metadata API format"}.` +
+        (res.messages.length ? ` ${res.messages.length} note(s) from Salesforce.` : ""));
     } catch (e) {
       setErr(e.message || String(e));
     } finally {
@@ -418,8 +428,12 @@ function PackageView({goTo}) {
       h(CardHead, {icon: "📦", title: `Package · ${count} item(s)`},
         h("button", {className: "btn btn-secondary btn-sm", disabled: !count, onClick: () => downloadText("package.xml", buildPackageXml(pkg, apiVersion))}, "package.xml"),
         h("button", {className: "btn btn-secondary btn-sm", disabled: !delCount, onClick: () => downloadText("destructiveChanges.xml", buildPackageXml(destructive, apiVersion))}, "destructiveChanges.xml"),
-        h("button", {className: "btn btn-secondary btn-sm", disabled: !count || busy || !source || source.isGit, onClick: sourceZip,
-          title: source ? `Retrieve these from ${source.name} as a zip` : "Pick a source org in Compare or Deploy"}, busy ? "Retrieving…" : "Source zip")),
+        h("button", {className: "btn btn-secondary btn-sm", disabled: !count || busy || !source || source.isGit, onClick: () => sourceZip("source"),
+          title: source ? `Retrieve these from ${source.name} as a Salesforce DX project (force-app, -meta.xml files, objects split into fields), for VS Code and sf` : "Pick a source org in Compare or Deploy"},
+          busy ? "Retrieving…" : "Source zip (SFDX)"),
+        h("button", {className: "btn btn-secondary btn-sm", disabled: !count || busy || !source || source.isGit, onClick: () => sourceZip("mdapi"),
+          title: source ? `Retrieve these from ${source.name} in Metadata API format (as Workbench and the Metadata API use it)` : "Pick a source org in Compare or Deploy"},
+          "Metadata zip")),
       h("div", {className: "sq3-card-sub"}, "The same package as Metadata → ＋ package.xml. Deploy it from the Deploy step."),
       h(MemberList, {members: pkg, onRemove: (t, m) => setPkg(removeMember(pkg, t, m))}),
       delCount > 0 && h("div", {className: "rel-label"}, `Delete in target · ${delCount}`),

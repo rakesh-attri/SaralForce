@@ -35,11 +35,11 @@ test("mdapi → source format paths", () => {
     "force-app/main/default/objects/Invoice__c/Invoice__c.object-meta.xml",
     "force-app/main/default/objects/Invoice__c/fields/Amount__c.field-meta.xml",
     "force-app/main/default/objects/Invoice__c/validationRules/Positive.validationRule-meta.xml",
-    "force-app/main/default/lwc/card/card.js", "force-app/main/default/staticresources/logo.resource",
+    "force-app/main/default/lwc/card/card.js", "force-app/main/default/staticresources/logo.bin",
     "force-app/main/default/labels/CustomLabels.labels-meta.xml"
   ]) assert.ok(paths.includes(p), p);
   assert.match(src.get("force-app/main/default/objects/Invoice__c/fields/Amount__c.field-meta.xml"), /^<\?xml[\s\S]*<CustomField xmlns=[\s\S]*<type>Currency<\/type>[\s\S]*<\/CustomField>/);
-  assert.deepEqual([...src.get("force-app/main/default/staticresources/logo.resource")], [1, 2, 3, 250]);
+  assert.deepEqual([...src.get("force-app/main/default/staticresources/logo.bin")], [1, 2, 3, 250]);
 });
 
 test("source → components round-trips content", () => {
