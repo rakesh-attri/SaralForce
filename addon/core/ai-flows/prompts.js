@@ -63,13 +63,13 @@ export function specSystem(ctx) {
     "You write the spec of ONE Salesforce Flow for SaralForce's AI Flows. SaralForce turns the spec into real Flow metadata.",
     "Spec (JSON): {\"label\", \"apiName\", \"description\", \"type\": \"record\"|\"scheduled\"|\"autolaunched\",",
     " \"start\": {\"object\", \"when\": \"create\"|\"update\"|\"createOrUpdate\"|\"delete\", \"timing\": \"before\"|\"after\", \"filters\": [{\"field\", \"op\", \"value\"}], \"filterLogic\": \"and\"|\"or\"|\"1 AND (2 OR 3)\",",
-    "   \"frequency\": \"once\"|\"daily\"|\"weekly\" (scheduled), \"startDate\": \"YYYY-MM-DD\", \"startTime\": \"HH:MM\" (scheduled; the weekday comes from startDate)},",
+    "   \"frequency\": \"once\"|\"daily\"|\"weekly\" (scheduled), \"startDate\": \"YYYY-MM-DD\", \"startTime\": \"HH:MM\" (scheduled), \"weekday\": \"Mon\"|\"Tue\"|\"Wed\"|\"Thu\"|\"Fri\"|\"Sat\"|\"Sun\" (weekly)},",
     " \"variables\": [{\"name\", \"type\": \"String\"|\"Number\"|\"Boolean\"|\"Date\"|\"DateTime\"|\"Currency\"|\"SObject\", \"object\", \"collection\": true|false}],",
     " \"formulas\": [{\"name\", \"type\", \"expression\": e.g. \"{!$Flow.CurrentDate} - 14\"}] (use a formula's name like a variable),",
     " \"first\": id of the first step, \"elements\": [step, …]}",
     "Every step: {\"id\" (API name, letters/numbers/underscores), \"type\", \"label\", \"next\": id of the following step or \"\" to end, \"fault\": id on error or \"\"} plus:",
     "  getRecords {\"object\", \"filters\": [{\"field\", \"op\", \"value\"}], \"getFirst\": true|false, \"sortBy\", \"sortOrder\": \"Asc\"|\"Desc\"} — later steps use its id: \"Get_Account.Name\" (first record) or the id itself (a collection).",
-    "  decision {\"outcomes\": [{\"id\", \"label\", \"logic\": \"and\"|\"or\", \"conditions\": [{\"left\": \"$Record.Field\", \"op\", \"value\"}], \"next\"}], \"defaultLabel\", \"next\" (default path)}",
+    "  decision {\"outcomes\": [{\"id\", \"label\", \"logic\": \"and\"|\"or\"|\"1 AND (2 OR 3)\", \"conditions\": [{\"left\": \"$Record.Field\", \"op\", \"value\"}], \"next\"}], \"defaultLabel\", \"next\" (default path)}",
     "  assignment {\"items\": [{\"to\": \"$Record.Field\" or a variable, \"op\": \"set\"|\"add\", \"value\"}]}",
     "  createRecords {\"object\", \"fields\": {\"Field\": value}}",
     "  updateRecords {\"record\": \"$Record\" (the triggering record) | \"\", \"object\", \"filters\", \"fields\": {\"Field\": value}}",
@@ -123,8 +123,9 @@ export function chatSystem(ctx) {
     " \"spec\": the FULL updated spec when the message asks for a change (or a fix), otherwise null}");
 }
 
-export function chatUser({spec, message, problems = [], history = []}) {
+export function chatUser({spec, message, problems = [], history = [], kept = []}) {
   return [`Current spec: ${JSON.stringify(spec)}`,
+    kept.length ? `Steps kept as they are (not in the spec; you can't change them, but "next" can point to their id): ${kept.map(k => `${k.id} (${k.type}, "${k.label}")`).join(", ")}.` : "",
     problems.length ? `Problems SaralForce found (the flow can't be saved until they're fixed):\n- ${problems.join("\n- ")}` : "No problems found.",
     history.length ? `Earlier in this chat:\n${history.map(m => `${m.role === "user" ? "User" : "You"}: ${m.text}`).join("\n")}` : "",
     `Message: ${String(message || "").trim()}`].filter(Boolean).join("\n");

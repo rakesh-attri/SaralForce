@@ -66,7 +66,7 @@ export function parseRoute(raw, request, kinds = KINDS) {
 export async function routeRequest(request, {ask, signal, kinds = KINDS} = {}) {
   const text = str(request).trim();
   if (!text) throw new Error("Describe what you want to build first.");
-  const raw = await ask({system: routerPrompt(kinds), user: `Request: ${text}`, signal, feature: "AI Builder · plan"});
+  const raw = await ask({system: routerPrompt(kinds), user: `Request: ${text}`, signal, feature: "AI Admin · plan"});
   return parseRoute(raw, text, kinds);
 }
 
@@ -171,7 +171,7 @@ export async function buildStep({kind, request, goal, answers, spec: current, ch
     const v = kind.validate({request: goal || request});
     return {spec: v.spec, errors: v.errors, warnings: v.warnings, note: "", context: null, handoff: true};
   }
-  const feature = `AI Builder · ${kind.label}`;
+  const feature = `AI Admin · ${kind.label}`;
   let ctx = await loadContext(current ? kind.contextKey(current) : "", {goal, request});
   const firstUser = builderUser({request, goal, answers, spec: current, change, mustSpec});
   const reply = await ask({system: builderSystem(kind, ctx), user: firstUser, signal, feature});

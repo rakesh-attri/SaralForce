@@ -76,24 +76,53 @@ export async function validateInSalesforce(meta, name, {onUpdate} = {}) {
 }
 
 // Save as a Draft version: {id (301), version, definitionId, url}.
+// previousActive: the version that was active before this save, so Undo can put it back.
 export async function saveFlow(meta, name) {
+  const before = await flowExists(name);
+  let previousActive = 0;
+  if (before && before.ActiveVersionId) {
+    const act = await toolingQuery(`SELECT VersionNumber FROM Flow WHERE Id = ${quote(before.ActiveVersionId)}`).catch(() => []);
+    previousActive = (act[0] && act[0].VersionNumber) || 0;
+  }
   const r = await tooling("/sobjects/Flow", {method: "POST", body: {FullName: name, Metadata: meta}});
   if (!r || !r.id) throw new Error("Salesforce did not return the new flow's Id.");
   const rows = await toolingQuery(`SELECT Id, VersionNumber, DefinitionId FROM Flow WHERE Id = ${quote(r.id)}`).catch(() => []);
   const row = rows[0] || {};
-  return {id: r.id, version: row.VersionNumber || null, definitionId: row.DefinitionId || "", name, url: orgUrl(flowBuilderPath(r.id)), active: false};
+  return {id: r.id, version: row.VersionNumber || null, definitionId: row.DefinitionId || "", name, url: orgUrl(flowBuilderPath(r.id)), active: false, previousActive};
 }
 
 export async function activateFlow(saved) {
   if (!saved.definitionId || !saved.version) throw new Error("Couldn't read the flow's version, so it can't be activated here; activate it in Flow Builder.");
-  await tooling(`/sobjects/FlowDefinition/${encodeURIComponent(saved.definitionId)}`, {method: "PATCH", body: {Metadata: {activeVersionNumber: saved.version}}});
+  try {
+    await tooling(`/sobjects/FlowDefinition/${encodeURIComponent(saved.definitionId)}`, {method: "PATCH", body: {Metadata: {activeVersionNumber: saved.version}}});
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    if (/coverage|FlowTest|test/i.test(msg)) throw new Error(`Salesforce needs flow test coverage to activate this here (production). Activate it in Flow Builder, or add a flow test first. (${msg})`);
+    throw e;
+  }
   return {...saved, active: true};
 }
 
-// Undo: deactivate when needed, then delete the version that was saved.
+// Undo: put back the version that was active before (or deactivate), then
+// delete the version that was saved.
 export async function undoFlow(saved) {
   if (saved.active && saved.definitionId) {
-    await tooling(`/sobjects/FlowDefinition/${encodeURIComponent(saved.definitionId)}`, {method: "PATCH", body: {Metadata: {activeVersionNumber: 0}}});
+    await tooling(`/sobjects/FlowDefinition/${encodeURIComponent(saved.definitionId)}`, {method: "PATCH", body: {Metadata: {activeVersionNumber: saved.previousActive || 0}}});
   }
   await tooling(`/sobjects/Flow/${encodeURIComponent(saved.id)}`, {method: "DELETE", responseType: "text"});
+}
+
+// Flows that AI Flows can open: autolaunched (record-triggered, scheduled, plain).
+export async function listFlows() {
+  const rows = await A.soql("SELECT ApiName, Label, ProcessType, TriggerType, TriggerObjectOrEventLabel, IsActive, ActiveVersionId, LatestVersionId, LastModifiedDate "
+    + "FROM FlowDefinitionView WHERE ProcessType = 'AutoLaunchedFlow' ORDER BY Label LIMIT 1000");
+  return rows.map(r => ({apiName: r.ApiName, label: r.Label, trigger: r.TriggerType || "", object: r.TriggerObjectOrEventLabel || "", active: !!r.IsActive,
+    versionId: r.ActiveVersionId || r.LatestVersionId, modified: r.LastModifiedDate}));
+}
+
+// One flow version's metadata: {meta, version, versionId}.
+export async function loadFlowVersion(versionId) {
+  const rows = await toolingQuery(`SELECT Id, VersionNumber, Status, Metadata FROM Flow WHERE Id = ${quote(versionId)}`);
+  if (!rows[0] || !rows[0].Metadata) throw new Error("Salesforce didn't return that flow's metadata.");
+  return {meta: rows[0].Metadata, version: rows[0].VersionNumber, versionId, status: rows[0].Status};
 }

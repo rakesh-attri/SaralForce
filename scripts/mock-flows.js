@@ -2,8 +2,24 @@
 // Tooling API Flow create (Draft version), version and definition queries,
 // activation and delete, custom notification types, and deterministic AI
 // replies for the plan and the spec of Salesforce's four sample instructions.
-const flows = new Map(); // version id → {name, version, definitionId, active}
+const flows = new Map(); // version id → {name, label, version, definitionId, active, meta}
 let seq = 0;
+// An existing active flow to open and change: a record-triggered Case flow
+// with a step AI Flows keeps as it is (a collection sort).
+export const SEEDED_FLOW = {
+  label: "Case Escalation Alert", processType: "AutoLaunchedFlow", status: "Active", apiVersion: 68,
+  processMetadataValues: [{name: "CanvasMode", value: {stringValue: "AUTO_LAYOUT_CANVAS"}}],
+  start: {locationX: 50, locationY: 0, object: "Case", recordTriggerType: "Update", triggerType: "RecordAfterSave", filterLogic: "and",
+    filters: [{field: "Status", operator: "EqualTo", value: {stringValue: "Escalated"}}], connector: {targetReference: "Get_Open_Cases"}},
+  recordLookups: [{name: "Get_Open_Cases", label: "Get Open Cases", locationX: 0, locationY: 0, object: "Case", getFirstRecordOnly: false, storeOutputAutomatically: true,
+    assignNullValuesIfNoRecordsFound: false, filterLogic: "and", filters: [{field: "AccountId", operator: "EqualTo", value: {elementReference: "$Record.AccountId"}}],
+    connector: {targetReference: "Sort_Cases"}}],
+  collectionProcessors: [{name: "Sort_Cases", label: "Sort Cases", locationX: 0, locationY: 0, collectionProcessorType: "SortCollectionProcessor",
+    collectionReference: "Get_Open_Cases", sortOptions: [{sortField: "Priority", sortOrder: "Asc"}], connector: {targetReference: "Raise_Priority"}}],
+  recordUpdates: [{name: "Raise_Priority", label: "Raise Priority", locationX: 0, locationY: 0, inputReference: "$Record",
+    inputAssignments: [{field: "Priority", value: {stringValue: "High"}}]}]
+};
+flows.set("301dN0000AF0000AAA", {name: "Case_Escalation_Alert", label: SEEDED_FLOW.label, version: 1, definitionId: "300dN0000AF0000AAA", active: true, meta: SEEDED_FLOW});
 
 export function addFlowDescribes(describes, field) {
   const pick = values => ({picklistValues: values.map(v => ({value: v, label: v, active: true}))});
@@ -45,7 +61,7 @@ export function flowsRest(req, res, url, json) {
       const prior = [...flows.values()].filter(f => f.name === name);
       const id = "301dN0000AF" + String(++seq).padStart(4, "0") + "AAA";
       const definitionId = prior[0] ? prior[0].definitionId : "300dN0000AF" + String(seq).padStart(4, "0") + "AAA";
-      flows.set(id, {name, version: prior.length + 1, definitionId, active: false});
+      flows.set(id, {name, label: (b.Metadata && b.Metadata.label) || name, version: prior.length + 1, definitionId, active: false, meta: b.Metadata || null});
       json(res, 201, {id, success: true, errors: []});
     });
     return true;
@@ -68,13 +84,26 @@ export function flowsRest(req, res, url, json) {
   let m;
   if ((m = /FROM Flow WHERE Id = '([^']+)'/i.exec(q))) {
     const f = flows.get(m[1]);
-    json(res, 200, {totalSize: f ? 1 : 0, done: true, records: f ? [{Id: m[1], VersionNumber: f.version, DefinitionId: f.definitionId}] : []});
+    json(res, 200, {totalSize: f ? 1 : 0, done: true, records: f ? [{Id: m[1], VersionNumber: f.version, DefinitionId: f.definitionId, Status: f.active ? "Active" : "Draft", Metadata: f.meta}] : []});
     return true;
   }
   if ((m = /FROM FlowDefinition WHERE DeveloperName = '([^']+)'/i.exec(q)) && /\/tooling\//.test(p)) {
     const list = [...flows.entries()].filter(([, f]) => f.name === m[1]);
     const rec = list.length ? [{Id: list[0][1].definitionId, LatestVersionId: list[list.length - 1][0], ActiveVersionId: (list.find(([, f]) => f.active) || [])[0] || null}] : [];
     json(res, 200, {totalSize: rec.length, done: true, records: rec});
+    return true;
+  }
+  if (/FROM FlowDefinitionView/i.test(q)) {
+    const byName = new Map();
+    for (const [id, f] of flows) {
+      const d = byName.get(f.name) || {ApiName: f.name, Label: f.label || f.name, ProcessType: "AutoLaunchedFlow", IsActive: false, ActiveVersionId: null, LatestVersionId: id, _v: 0,
+        TriggerType: f.meta && f.meta.start ? f.meta.start.triggerType || null : null, TriggerObjectOrEventLabel: f.meta && f.meta.start ? f.meta.start.object || null : null};
+      if (f.version > d._v) { d._v = f.version; d.LatestVersionId = id; }
+      if (f.active) { d.IsActive = true; d.ActiveVersionId = id; }
+      byName.set(f.name, d);
+    }
+    const records = [...byName.values()].map(r => { const out = {...r}; delete out._v; return out; });
+    json(res, 200, {totalSize: records.length, done: true, records});
     return true;
   }
   if (/FROM CustomNotificationType/i.test(q)) {

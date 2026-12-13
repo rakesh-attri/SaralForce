@@ -75,9 +75,9 @@ Design a custom object by describing it in plain English, then deploy it.
 
 ---
 
-### AI Builder ✨
+### AI Admin ✨
 
-A tab next to the Object Builder (**Builder** → **✨ AI Builder**). Describe what you want in plain words.
+A tab next to the Object Builder (**Builder** → **✨ AI Admin**). Describe what you want in plain words.
 
 | Step | Details |
 |---|---|
@@ -95,7 +95,7 @@ A Builder tab (**Builder** → **⚡ AI Flows**) that turns plain English into a
 
 | Step | Details |
 |---|---|
-| Describe | Instructions or a sample card (Salesforce's four plus before-save defaults and stop bad data). The AI Builder hands flow requests here. |
+| Describe | Instructions or a sample card (Salesforce's four plus before-save defaults and stop bad data). AI Admin hands flow requests here. |
 | Plan | Title, when it runs, each step, notes (fault handling, limits); up to three questions with quick answers; **Create Flow** or **Edit Plan** (type a change). |
 | Build | The AI writes a compact spec; SaralForce compiles it into Flow metadata (connectors, text templates for merge fields, formulas, Auto-Layout). Grounded on the objects' fields and picklist values; no record data. |
 | See | A diagram drawn from that metadata (simple or technical view, zoom, fit); click a step for its settings; **Steps** in plain words; **Metadata** shows the Flow XML. |
@@ -104,7 +104,7 @@ A Builder tab (**Builder** → **⚡ AI Flows**) that turns plain English into a
 | Salesforce's own Flow AI | **Open Salesforce's Flow AI ↗** copies the instructions and opens a new flow in Flow Builder, where "Build flows with AI" runs (it needs the Headless 360 MCP Server activated in Setup and uses Flex Credits). |
 | Save | Tooling API, as a Draft (inactive); a flow with the same API name gets a new version. Then **Open in Salesforce** (Flow Builder, that version), **Activate** (typed confirm), **Undo** (deletes the version), or change it and save another version. |
 
-Kept per org for a day, like the AI Builder. Phase 2: editing existing flows and screen flows; an optional Salesforce Headless 360 MCP engine later (it needs an External Client App and OAuth in each org).
+Kept per org for a day, like AI Admin. **Change an existing flow:** Pick a flow… opens a record-triggered, scheduled or autolaunched flow, draws it and lets you chat about it; steps AI Flows can't describe exactly are kept untouched, and saving adds a new Draft version (Undo puts the previously active version back). **🛡 Add fault handling** gives every step that can fail a fault path that emails the error or stops the save. Later: screen flows; an optional Salesforce Headless 360 MCP engine later (it needs an External Client App and OAuth in each org).
 
 ## 3. Records
 

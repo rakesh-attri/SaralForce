@@ -2746,7 +2746,7 @@ class App extends React.Component {
       ),
 
       h("div", {className: "aib-tabs", role: "tablist", "aria-label": "Builder"},
-        [["object", "🧱 Object Builder"], ["ai", "✨ AI Builder"], ["flows", "⚡ AI Flows"]].map(([id, label]) => h("button", {
+        [["object", "🧱 Object Builder"], ["ai", "✨ AI Admin"], ["flows", "⚡ AI Flows"]].map(([id, label]) => h("button", {
           key: id, role: "tab", type: "button", id: "aib-tab-" + id,
           "aria-selected": this.state.builderTab === id,
           className: "aib-tab" + (this.state.builderTab === id ? " active" : ""),

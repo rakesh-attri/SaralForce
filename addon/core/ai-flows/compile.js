@@ -2,11 +2,19 @@
 // takes and returns; flow-xml.js writes the same thing as Metadata API XML).
 // Deterministic: the AI only writes the spec; every connector, text template,
 // variable and Auto-Layout setting is made here. Pure.
-import {normalizeFlowSpec, OPS} from "./spec.js";
+import {normalizeFlowSpec, OPS, WEEKDAYS} from "./spec.js";
 
 const str = v => (v == null ? "" : String(v));
 const RECORD_TRIGGER = {create: "Create", update: "Update", createOrUpdate: "CreateAndUpdate", delete: "Delete"};
 const SCHEDULE = {once: "Once", daily: "Daily", weekly: "Weekly"};
+const logicOf = l => (/^(and|or)$/i.test(l) ? l.toLowerCase() : l);
+// The first date (YYYY-MM-DD, UTC) after "now" that falls on the weekday.
+export function nextWeekday(day, now = Date.now()) {
+  const want = WEEKDAYS.indexOf(day);
+  const d = new Date(now + 86400e3);
+  while (want >= 0 && d.getUTCDay() !== want) d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
 const VAR_DATATYPE = {String: "String", Number: "Number", Boolean: "Boolean", Date: "Date", DateTime: "DateTime", Currency: "Currency", SObject: "SObject"};
 
 export function compileFlow(raw, {apiVersion = "", now = Date.now(), notificationTypes = []} = {}) {
@@ -66,7 +74,7 @@ export function compileFlow(raw, {apiVersion = "", now = Date.now(), notificatio
         storeOutputAutomatically: true}));
     } else if (e.type === "decision") {
       push("decisions", node(e, {defaultConnector: conn(e.next), defaultConnectorLabel: e.defaultLabel,
-        rules: e.outcomes.map(o => ({name: o.id, conditionLogic: o.logic || "and",
+        rules: e.outcomes.map(o => ({name: o.id, conditionLogic: logicOf(o.logic || "and"),
           conditions: o.conditions.map(c => ({leftValueReference: c.left, operator: OPS[c.op] || "EqualTo",
             rightValue: /^(isNull|isChanged|wasSet)$/.test(c.op) ? {booleanValue: c.value !== false && c.value !== "false"} : value(c.value, e.id)})),
           connector: conn(o.next), label: o.label}))}));
@@ -138,18 +146,18 @@ export function compileFlow(raw, {apiVersion = "", now = Date.now(), notificatio
     Object.assign(start, {object: spec.start.object, recordTriggerType: RECORD_TRIGGER[spec.start.when] || "CreateAndUpdate",
       triggerType: spec.start.when === "delete" ? "RecordBeforeDelete" : spec.start.timing === "before" ? "RecordBeforeSave" : "RecordAfterSave"});
     if (spec.start.filters.length) {
-      start.filterLogic = /^(and|or)$/i.test(spec.start.filterLogic) ? spec.start.filterLogic.toLowerCase() : spec.start.filterLogic;
+      start.filterLogic = logicOf(spec.start.filterLogic);
       start.filters = filters(spec.start.filters, "Start");
     }
   } else if (spec.type === "scheduled") {
-    const tomorrow = new Date(now + 86400e3).toISOString().slice(0, 10);
+    const tomorrow = spec.start.frequency === "weekly" && spec.start.weekday ? nextWeekday(spec.start.weekday, now) : new Date(now + 86400e3).toISOString().slice(0, 10);
     const t = (/^(\d{2}):(\d{2})/.exec(spec.start.startTime) || [null, "02", "00"]);
-    start.schedule = {frequency: SCHEDULE[spec.start.frequency] || "Daily", startDate: /^\d{4}-\d{2}-\d{2}$/.test(spec.start.startDate) ? spec.start.startDate : tomorrow,
+    start.schedule = {frequency: SCHEDULE[spec.start.frequency] || "Daily", startDate: /^\d{4}-\d{2}-\d{2}$/.test(spec.start.startDate) && !(spec.start.weekday && WEEKDAYS[new Date(spec.start.startDate + "T00:00:00Z").getUTCDay()] !== spec.start.weekday) ? spec.start.startDate : tomorrow,
       startTime: `${t[1]}:${t[2]}:00.000Z`};
     start.triggerType = "Scheduled";
     if (spec.start.object) {
       start.object = spec.start.object;
-      if (spec.start.filters.length) { start.filterLogic = "and"; start.filters = filters(spec.start.filters, "Start"); }
+      if (spec.start.filters.length) { start.filterLogic = logicOf(spec.start.filterLogic); start.filters = filters(spec.start.filters, "Start"); }
     }
   }
   if (first) start.connector = {targetReference: first};

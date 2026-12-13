@@ -5,7 +5,8 @@
 // The diagram is drawn from the compiled Flow metadata itself, so it shows
 // exactly what Salesforce gets.
 import {askAiJson, isAiConfigured, NO_LLM_CONFIG} from "../core/llm.js";
-import {normalizeFlowSpec, validateFlowSpec, autoFixFlow, diffSpecs, ELEMENT_LABEL} from "../core/ai-flows/spec.js";
+import {normalizeFlowSpec, validateFlowSpec, autoFixFlow, diffSpecs, addFaultHandling, ELEMENT_LABEL} from "../core/ai-flows/spec.js";
+import {decompileFlow, mergeKept} from "../core/ai-flows/decompile.js";
 import {compileFlow} from "../core/ai-flows/compile.js";
 import {flowToXml} from "../core/ai-flows/flow-xml.js";
 import {SAMPLES, TIPS, planSystem, planUser, specSystem, specUser, parsePlan, chatSystem, chatUser} from "../core/ai-flows/prompts.js";
@@ -14,7 +15,7 @@ import {flowStory, simpleFlowDiagram} from "../core/flow-story.js";
 import {flowDiagram} from "../core/org-guide.js";
 import {flowSteps} from "../core/metadata.js";
 import {apiVersion} from "../inspector.js";
-import {flowContext, objectsOfSpec, flowExists, validateInSalesforce, saveFlow, activateFlow, undoFlow} from "../inspector/shared/ai-flows-api.js";
+import {flowContext, objectsOfSpec, flowExists, validateInSalesforce, saveFlow, activateFlow, undoFlow, listFlows, loadFlowVersion} from "../inspector/shared/ai-flows-api.js";
 import {Diagram} from "../inspector/tabs/org-guide.js";
 import {confirmDialog} from "../ui/confirm.js";
 import {typedConfirm} from "../ui/confirm-typed.js";
@@ -153,6 +154,41 @@ function FlowChat({s, busy, actions}) {
       h("button", {className: "btn btn-secondary btn-sm", disabled: busy || !msg.trim(), onClick: send}, "Send")));
 }
 
+// ── Pick an existing flow to change ───────────────────────────────────
+function FlowPicker({busy, onPick}) {
+  const [flows, setFlows] = React.useState(null);
+  const [q, setQ] = React.useState("");
+  const [err, setErr] = React.useState("");
+  const load = () => { setErr(""); setFlows("loading"); listFlows().then(setFlows, e => { setErr(errText(e)); setFlows(null); }); };
+  const list = Array.isArray(flows) ? flows.filter(f => !q.trim() || `${f.label} ${f.apiName} ${f.object}`.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 50) : [];
+  const kind = f => (/^Record/.test(f.trigger) ? `Record-triggered${f.object ? " · " + f.object : ""}` : f.trigger === "Scheduled" ? "Scheduled" : "Autolaunched");
+  return h("div", {className: "afl-pick"},
+    h("div", {className: "afl-label"}, "Or change an existing flow"),
+    !Array.isArray(flows)
+      ? h("button", {type: "button", className: "btn btn-secondary btn-sm", disabled: busy || flows === "loading", onClick: load}, flows === "loading" ? "Loading flows…" : "Pick a flow…")
+      : h("div", null,
+        h("input", {className: "afl-pick-q", value: q, autoFocus: true, placeholder: `Search ${flows.length} flows…`, "aria-label": "Search flows", onChange: e => setQ(e.target.value)}),
+        h("div", {className: "afl-pick-list", role: "list"}, list.length ? list.map(f => h("button", {key: f.apiName, type: "button", role: "listitem", className: "afl-pick-row", disabled: busy || !f.versionId,
+          onClick: () => onPick(f)},
+          h("b", null, f.label), h("span", {className: "aib-meta"}, `${f.apiName} · ${kind(f)}`), h("span", {className: "afl-pill" + (f.active ? " on" : "")}, f.active ? "Active" : "Inactive")))
+          : h("div", {className: "aib-meta"}, "No flows match."))),
+    h("div", {className: "aib-meta"}, "Record-triggered, scheduled and autolaunched flows. Saving adds a new Draft version; the active version keeps running."),
+    err && h("div", {className: "aib-errors", role: "alert"}, err));
+}
+
+// ── Add fault handling (one click) ─────────────────────────────────────
+function FaultTool({s, busy, actions}) {
+  const [open, setOpen] = React.useState(false);
+  const [to, setTo] = React.useState("");
+  if (!open) return h("button", {type: "button", className: "btn btn-secondary btn-sm", disabled: busy, onClick: () => setOpen(true),
+    title: "Give every step that can fail a fault path"}, "🛡 Add fault handling");
+  return h("div", {className: "afl-fault"},
+    h("input", {value: to, placeholder: "Email to (blank: the running user)", "aria-label": "Email the error to", onChange: e => setTo(e.target.value)}),
+    h("button", {className: "btn btn-secondary btn-sm", disabled: busy, onClick: () => { actions.addFault({mode: "email", to: to.trim()}); setOpen(false); }}, "Email the error"),
+    s.spec.type === "record" && h("button", {className: "btn btn-secondary btn-sm", disabled: busy, onClick: () => { actions.addFault({mode: "error"}); setOpen(false); }}, "Stop the save with the error"),
+    h("button", {className: "btn btn-secondary btn-sm", onClick: () => setOpen(false)}, "Cancel"));
+}
+
 // ── The flow: diagram + side panel ─────────────────────────────────────
 function FlowView({s, busy, actions, sfHost}) {
   const meta = s.meta;
@@ -180,7 +216,10 @@ function FlowView({s, busy, actions, sfHost}) {
         h("div", {className: "afl-title"}, spec.label, h("span", {className: "afl-pill"}, saved ? (saved.active ? "Active" : "Draft · saved") : "Not saved")),
         h("div", {className: "aib-meta"}, `${spec.apiName} · ${story.kind ? story.kind.label : "Flow"}${startLine ? " · " + startLine : ""}`)),
       h("div", {className: "afl-flow-tools"},
+        !saved && h(FaultTool, {s, busy, actions}),
         h("label", {className: "afl-toggle"}, h("input", {type: "checkbox", checked: simple, onChange: e => setSimple(e.target.checked)}), " Simple view"))),
+    s.existing && h("div", {className: "aib-note afl-existing"}, `Changing ${s.existing.label} (version ${s.existing.version || "?"}${s.existing.active ? ", active" : ""}). Saving adds a new Draft version.`,
+      s.kept && s.kept.labels.length > 0 ? ` ${s.kept.labels.length} step${s.kept.labels.length === 1 ? " is" : "s are"} kept exactly as they are: ${s.kept.labels.map(x => x.label).join(", ")}.` : ""),
     s.note && h("div", {className: "aib-note"}, "✨ " + s.note),
     h("div", {className: "afl-grid"},
       h("div", {className: "afl-canvas"},
@@ -195,7 +234,9 @@ function FlowView({s, busy, actions, sfHost}) {
             h("div", {className: "afl-step-t"}, selStep.icon ? selStep.icon + " " : "", selStep.label),
             h("div", {className: "aib-meta"}, `${selStep.typeLabel} · ${selStep.name}`),
             selSpec ? h("dl", {className: "afl-dl"}, stepSettings(selSpec).flatMap(([k, v]) => [h("dt", {key: k + "t"}, k), h("dd", {key: k + "d"}, v)]))
-              : h("ul", {className: "afl-kv"}, selStep.details.map((d, i) => h("li", {key: i}, d))),
+              : h("div", null,
+                s.kept && s.kept.ids[selName] && h("div", {className: "aib-meta afl-kept"}, "Kept as it is: SaralForce doesn't edit this kind of step. Change it in Flow Builder."),
+                h("ul", {className: "afl-kv"}, selStep.details.map((d, i) => h("li", {key: i}, d)))),
             selStep.next.length > 0 && h("div", {className: "aib-meta"}, "Then: " + selStep.next.map(n => `${n.label ? n.label + " → " : ""}${n.target || "End"}`).join(" · ")),
             selSpec && !saved && h("details", {className: "aib-json"}, h("summary", null, "Edit this step"),
               h("textarea", {value: editJson, rows: 10, spellCheck: false, "aria-label": "Step settings", onChange: e => setEditJson(e.target.value)}),
@@ -250,9 +291,11 @@ export function AiFlows({sfHost, onOpenSettings, initialRequest}) {
   const aiReady = isAiConfigured();
   // fresh: a repair or a chat message always gets a new answer, never a reused one.
   const ask = (system, user, feature, fresh = false) => askAiJson({system, user, feature, fresh, signal: abort.current && abort.current.signal});
-  const run = async fn => {
+  // ai: the step needs the AI (plan, build, chat); saving, validating and
+  // the direct fixes work without it.
+  const run = async (fn, {ai = false} = {}) => {
     setError("");
-    if (!isAiConfigured()) { setError(errText(new Error(NO_LLM_CONFIG))); return; }
+    if (ai && !isAiConfigured()) { setError(errText(new Error(NO_LLM_CONFIG))); return; }
     abort.current = new AbortController();
     setBusy(true);
     try { await fn(); } catch (e) { setError(errText(e)); } finally { setBusy(false); abort.current = null; }
@@ -265,20 +308,23 @@ export function AiFlows({sfHost, onOpenSettings, initialRequest}) {
     return ctxRef.current;
   };
   // Spec → checked → compiled; one repair pass when the AI's spec has problems.
-  const finish = async (spec, note, text) => {
+  const finish = async (spec, note, text, {repair = true} = {}) => {
+    const kept = ref.current && ref.current.kept;
+    const withKept = c => ({...c, kept: kept ? kept.ids : null});
     let ctx = await ctxFor(text, objectsOfSpec(spec));
-    let v = validateFlowSpec(spec, ctx);
-    if (v.errors.length) {
+    let v = validateFlowSpec(spec, withKept(ctx));
+    if (v.errors.length && repair && isAiConfigured()) {
       const fixed = await ask(specSystem(ctx), specUser({spec: v.spec, errors: v.errors}), "AI Flows · repair", true);
       // Only a real spec replaces the flow; anything else keeps it (and its problems).
       const next = specFrom(fixed);
       if (next) {
         ctx = await ctxFor(text, objectsOfSpec(next));
-        const again = validateFlowSpec(next, ctx);
+        const again = validateFlowSpec(next, withKept(ctx));
         if (again.errors.length <= v.errors.length) v = again;
       }
     }
-    const meta = compileFlow(v.spec, {apiVersion, notificationTypes: ctx.notificationTypes || []});
+    const compiled = compileFlow(v.spec, {apiVersion, notificationTypes: ctx.notificationTypes || []});
+    const meta = kept ? mergeKept(compiled, kept, ref.current.original) : compiled;
     patch({stage: "flow", spec: v.spec, meta, errors: v.errors, warnings: v.warnings, note, sf: null});
   };
 
@@ -290,14 +336,14 @@ export function AiFlows({sfHost, onOpenSettings, initialRequest}) {
     const r = parsePlan(await ask(planSystem(ctx), planUser({request}), "AI Flows · plan"));
     patch({stage: "plan", plan: r.plan, questions: r.questions});
     setInput("");
-  });
+  }, {ai: true});
   const actions = {
     editPlan: change => run(async () => {
       const cur = ref.current;
       const ctx = await ctxFor(cur.request, [cur.plan.object]);
       const r = parsePlan(await ask(planSystem(ctx), planUser({request: cur.request, plan: cur.plan, change}), "AI Flows · plan"));
       patch({plan: r.plan, questions: []});
-    }),
+    }, {ai: true}),
     build: picked => run(async () => {
       const cur = ref.current;
       const answers = {};
@@ -311,7 +357,7 @@ export function AiFlows({sfHost, onOpenSettings, initialRequest}) {
         throw new Error("The AI didn't send back a flow. Press Create Flow again, or Edit Plan to say it differently.");
       }
       await finish(spec, String(r.note || ""), cur.request);
-    }),
+    }, {ai: true}),
     // A chat message: the AI answers, and when it changes the flow the change
     // list is shown. Plan mode waits for Apply; Do mode (and Fix it) applies now.
     chat: (text, {apply = false} = {}) => run(async () => {
@@ -320,7 +366,7 @@ export function AiFlows({sfHost, onOpenSettings, initialRequest}) {
       patch({chat: [...(cur.chat || []), {role: "user", text}]});
       const ctx = await ctxFor(cur.request, objectsOfSpec(cur.spec));
       const r = await ask(chatSystem(ctx), chatUser({spec: cur.spec, message: text, history,
-        problems: [...cur.errors, ...((cur.sf && cur.sf.problems) || [])]}), "AI Flows · chat", true);
+        problems: [...cur.errors, ...((cur.sf && cur.sf.problems) || [])], kept: cur.kept ? cur.kept.labels : []}), "AI Flows · chat", true);
       const next = specFrom(r);
       const changes = next ? diffSpecs(cur.spec, next) : [];
       const reply = String((r && (r.reply || r.note)) || "").trim();
@@ -335,7 +381,7 @@ export function AiFlows({sfHost, onOpenSettings, initialRequest}) {
       } else {
         say({role: "ai", text: reply || "Here's what I'd change:", changes, proposal: next, status: "pending"});
       }
-    }),
+    }, {ai: true}),
     applyProposal: i => run(async () => {
       const cur = ref.current;
       const m = (cur.chat || [])[i];
@@ -348,7 +394,7 @@ export function AiFlows({sfHost, onOpenSettings, initialRequest}) {
     // Fix it: the one clear fix right away; otherwise the AI fixes it (applied, not proposed).
     fix: problem => {
       const cur = ref.current;
-      const auto = autoFixFlow(cur.spec, ctxRef.current, problem);
+      const auto = autoFixFlow(cur.spec, {...(ctxRef.current || {}), kept: cur.kept ? cur.kept.ids : null}, problem);
       if (auto) {
         return run(async () => {
           await finish(auto.spec, "Fixed: " + auto.note, cur.request);
@@ -374,7 +420,7 @@ export function AiFlows({sfHost, onOpenSettings, initialRequest}) {
       const cur = ref.current;
       const existing = await flowExists(cur.spec.apiName);
       const ok = await confirmDialog({title: `Save "${cur.spec.label}" to Salesforce?`,
-        message: `${existing ? `A flow named ${cur.spec.apiName} already exists: this saves a new version of it. ` : ""}It is saved as a Draft (inactive), so nothing runs until you activate it.`,
+        message: `${existing ? `A flow named ${cur.spec.apiName} already exists${existing.ActiveVersionId ? " and is active" : ""}: this adds a new version to it (the active version keeps running until you activate the new one). ` : ""}It is saved as a Draft (inactive), so nothing runs until you activate it.`,
         confirmLabel: "Save", danger: false});
       if (!ok) return;
       const saved = await saveFlow(cur.meta, cur.spec.apiName);
@@ -391,12 +437,34 @@ export function AiFlows({sfHost, onOpenSettings, initialRequest}) {
     undo: () => run(async () => {
       const cur = ref.current;
       const ok = await confirmDialog({title: `Undo: delete version ${cur.saved.version || ""} of ${cur.saved.name}?`,
-        message: cur.saved.active ? "It is deactivated first, then this version is deleted." : "This version is deleted from Salesforce.", confirmLabel: "Delete it"});
+        message: cur.saved.active ? (cur.saved.previousActive ? `Version ${cur.saved.previousActive} is made active again, then this version is deleted.` : "It is deactivated first, then this version is deleted.") : "This version is deleted from Salesforce.", confirmLabel: "Delete it"});
       if (!ok) return;
       await undoFlow(cur.saved);
       patch({saved: {...cur.saved, undone: true}});
     }),
-    reopen: () => patch({saved: null, sf: null})
+    reopen: () => patch({saved: null, sf: null}),
+    // One click: a fault path on every step that can fail.
+    addFault: opts => run(async () => {
+      const cur = ref.current;
+      const r = addFaultHandling(cur.spec, opts);
+      if (!r.count) { patch({chat: [...(cur.chat || []), {role: "ai", text: "Every step that can fail already has a fault path."}]}); return; }
+      await finish(r.spec, "", cur.request, {repair: false});
+      const text = `Added a fault path to ${r.count} step${r.count === 1 ? "" : "s"}: ${opts.mode === "error" ? "the save stops with the error message" : "the error is emailed"}.`;
+      patch({note: text, chat: [...(ref.current.chat || []), {role: "ai", text, changes: diffSpecs(cur.spec, ref.current.spec), status: "applied", left: ref.current.errors.length}]});
+    })
+  };
+  // Open an existing flow: its metadata → the spec (steps SaralForce can't
+  // describe are kept as they are), drawn and ready to change. No AI needed.
+  const openFlow = async f => {
+    setError("");
+    setBusy(true);
+    try {
+      const v = await loadFlowVersion(f.versionId);
+      const {spec, kept} = decompileFlow(v.meta, {apiName: f.apiName});
+      commit({id: "af" + Date.now().toString(36), request: `Change the flow "${f.label}"`, stage: "flow", plan: null, questions: [], answers: {}, spec, meta: null,
+        errors: [], warnings: [], sf: null, saved: null, kept, original: v.meta, existing: {apiName: f.apiName, label: f.label, version: v.version, active: f.active}});
+      await finish(spec, "", spec.label, {repair: false});
+    } catch (e) { setError(errText(e)); commit(null); } finally { setBusy(false); }
   };
   const reset = () => { if (abort.current) abort.current.abort(); commit(null); setError(""); };
 
@@ -413,6 +481,7 @@ export function AiFlows({sfHost, onOpenSettings, initialRequest}) {
           h("textarea", {id: "afl-input", className: "aib-input", value: input, rows: 3, placeholder: "Describe your automation or pick a sample above…",
             onChange: e => setInput(e.target.value), onKeyDown: e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); start(input); } }}),
           h("button", {className: "btn btn-primary", disabled: !input.trim() || busy, onClick: () => start(input)}, busy ? "Working…" : "✨ Draft with AI")),
+        h(FlowPicker, {busy, onPick: openFlow}),
         h("div", {className: "afl-sf-ai"},
           h("span", {className: "aib-meta"}, "Prefer Salesforce's own “Build flows with AI”? It runs in Flow Builder (it needs the Headless 360 MCP Server activated in Setup, and uses Flex Credits)."),
           h("button", {type: "button", className: "btn btn-secondary btn-sm", title: "Copies your instructions, then opens a new flow in Flow Builder: choose “Build flows with AI” and paste",

@@ -14823,3 +14823,15 @@ html.dark .afl-dl dt, [data-theme="dark"] .afl-dl dt { color: #b8c1d4; }
 html.dark .afl-chat, [data-theme="dark"] .afl-chat { background: #1b2130; border-color: #343c50; color: #e8ebf2; }
 html.dark .afl-msg-ai, [data-theme="dark"] .afl-msg-ai { background: #262d3e; }
 html.dark .afl-msg-s.ok, [data-theme="dark"] .afl-msg-s.ok { color: #6ce9a6; }
+
+/* AI Flows: pick an existing flow, fault handling, kept steps */
+.afl-pick { margin: 12px 0; display: flex; flex-direction: column; gap: 6px; }
+.afl-pick-q { width: 100%; padding: 6px 8px; border: 1px solid var(--border, #d0d7de); border-radius: 6px; background: var(--input-bg, #fff); color: inherit; }
+.afl-pick-list { max-height: 260px; overflow: auto; display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.afl-pick-row { display: flex; gap: 8px; align-items: center; text-align: left; padding: 6px 8px; border: 1px solid var(--border, #d0d7de); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+.afl-pick-row:hover { background: rgba(127, 127, 127, .08); }
+.afl-pick-row .aib-meta { flex: 1; }
+.afl-pill.on { background: #2e844a; color: #fff; }
+.afl-fault { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.afl-fault input { padding: 4px 6px; border: 1px solid var(--border, #d0d7de); border-radius: 6px; min-width: 220px; background: var(--input-bg, #fff); color: inherit; }
+.afl-kept { margin: 6px 0; font-style: italic; }
