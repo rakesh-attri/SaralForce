@@ -39,6 +39,16 @@ export const OPS = {"=": "EqualTo", "!=": "NotEqualTo", ">": "GreaterThan", "<":
 const OP_ALIASES = {equals: "=", eq: "=", EqualTo: "=", notEqual: "!=", ne: "!=", NotEqualTo: "!=", gt: ">", GreaterThan: ">", lt: "<", LessThan: "<",
   gte: ">=", GreaterThanOrEqualTo: ">=", lte: "<=", LessThanOrEqualTo: "<=", Contains: "contains", StartsWith: "startsWith", EndsWith: "endsWith",
   IsNull: "isNull", IsChanged: "isChanged", WasSet: "wasSet"};
+export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+// Condition logic: "and", "or", or custom like "1 AND (2 OR 3)" (numbers 1..count).
+export function logicProblem(logic, count) {
+  const l = str(logic).trim();
+  if (!l || /^(and|or)$/i.test(l)) return "";
+  if (!/^[\d\s()]+(?:\s*(?:AND|OR|NOT)\s*[\d\s()]+)*$/i.test(l.replace(/\bNOT\b/gi, " NOT "))) return `"${l}" isn't valid condition logic (use numbers with AND, OR, NOT and brackets).`;
+  const nums = (l.match(/\d+/g) || []).map(Number);
+  if (nums.some(n => n < 1 || n > count)) return `"${l}" uses a condition number that doesn't exist (there are ${count}).`;
+  return "";
+}
 export const VAR_TYPES = ["String", "Number", "Boolean", "Date", "DateTime", "Currency", "SObject"];
 
 const normOp = op => { const o = str(op).trim(); return OPS[o] ? o : OP_ALIASES[o] || o; };
@@ -60,7 +70,8 @@ export function normalizeFlowSpec(spec) {
     filterLogic: str(st.filterLogic).trim() || "and",
     frequency: ["once", "daily", "weekly"].includes(st.frequency) ? st.frequency : type === "scheduled" ? "daily" : "",
     startDate: str(st.startDate).trim(),
-    startTime: str(st.startTime).trim()
+    startTime: str(st.startTime).trim(),
+    weekday: WEEKDAYS.find(d => d.toLowerCase() === str(st.weekday).trim().toLowerCase().slice(0, 3)) || ""
   };
   const ids = new Set();
   const uniq = id => { let n = id; for (let i = 2; ids.has(n); i++) n = `${id}_${i}`; ids.add(n); return n; };
@@ -140,7 +151,7 @@ export function validateFlowSpec(raw, ctx = {}) {
   const field = (obj, f) => { const fs = fieldsOf(obj); return fs ? fs.find(x => x.name.toLowerCase() === str(f).toLowerCase()) : undefined; };
   const checkField = (obj, f, where, mode) => {
     const fs = fieldsOf(obj);
-    if (!fs) return;
+    if (!fs || str(f).toLowerCase() === "id") return;
     const fd = field(obj, f);
     if (!fd) { errors.push(`${where}: ${obj} has no field "${f}".`); return; }
     if (mode === "create" && fd.createable === false) errors.push(`${where}: ${obj}.${fd.name} can't be set when a record is created.`);
@@ -163,19 +174,26 @@ export function validateFlowSpec(raw, ctx = {}) {
       if (!OPS[f.op]) errors.push(`Start condition ${i + 1}: operator "${f.op}" isn't one of ${Object.keys(OPS).join(" ")}.`);
       checkField(spec.start.object, f.field, `Start condition ${i + 1}`);
       checkPicklist(spec.start.object, f.field, f.value, `Start condition ${i + 1}`);
+      if (f.op === "isChanged" && spec.start.when === "delete") errors.push(`Start condition ${i + 1}: "is changed" can't be used when the flow runs on delete.`);
       if (f.op === "isChanged" && spec.start.when === "create") errors.push(`Start condition ${i + 1}: "is changed" can't be used when the flow runs on create only.`);
     });
+  }
+  if (spec.start.filters.length) { const lp = logicProblem(spec.start.filterLogic, spec.start.filters.length); if (lp) errors.push(`Start conditions: ${lp}`); }
+  if (spec.type === "scheduled" && spec.start.frequency === "weekly" && !spec.start.weekday && !/^\d{4}-\d{2}-\d{2}$/.test(spec.start.startDate)) {
+    warnings.push("Weekly schedule: no day given, so it runs on the day after it's saved.");
   }
   if (spec.type === "scheduled" && spec.start.startTime && !/^\d{2}:\d{2}(:\d{2})?/.test(spec.start.startTime)) {
     errors.push(`Start time "${spec.start.startTime}" must be like 10:00.`);
   }
   if (!spec.elements.length) errors.push("The flow has no steps.");
-  const ids = new Set(spec.elements.map(e => e.id));
+  // Steps of an existing flow kept as they are: {id: [ids they lead to]}.
+  const keptIds = (ctx && ctx.kept) || {};
+  const ids = new Set([...spec.elements.map(e => e.id), ...Object.keys(keptIds).filter(k => !k.startsWith("__"))]);
   const vars = new Set([...spec.variables.map(v => v.name), ...spec.formulas.map(f => f.name)]);
   // $Record: the triggering record, or each record a scheduled flow runs on.
   const hasRecord = spec.type === "record" || (spec.type === "scheduled" && !!spec.start.object);
   const before = spec.type === "record" && spec.start.timing === "before";
-  const prior = spec.type === "record" && spec.start.when !== "create";
+  const prior = spec.type === "record" && (spec.start.when === "update" || spec.start.when === "createOrUpdate");
   // Which element ids are references to records / collections.
   const okRef = ref => {
     const head = str(ref).split(".")[0];
@@ -199,12 +217,14 @@ export function validateFlowSpec(raw, ctx = {}) {
     if (e.type === "getRecords") {
       if (!e.object) errors.push(`${at}: pick the object to get.`);
       else if (!objectKnown(e.object)) errors.push(`${at}: no object "${e.object}" in this org.`);
-      e.filters.forEach((f, i) => { checkField(e.object, f.field, `${at} filter ${i + 1}`); checkRefs(f.value, `${at} filter ${i + 1}`); });
+      e.filters.forEach((f, i) => { checkField(e.object, f.field, `${at} filter ${i + 1}`); checkPicklist(e.object, f.field, f.value, `${at} filter ${i + 1}`); checkRefs(f.value, `${at} filter ${i + 1}`); });
+      if (e.object && !e.filters.length) warnings.push(`${at}: no filters, so it gets every ${e.object} record (Salesforce stops at 50,000).`);
     }
     if (e.type === "decision") {
       if (!e.outcomes.length) errors.push(`${at}: a decision needs at least one outcome.`);
       for (const o of e.outcomes) {
         if (!o.conditions.length) errors.push(`${at} → ${o.label}: add a condition.`);
+        else { const lp = logicProblem(o.logic, o.conditions.length); if (lp) errors.push(`${at} → ${o.label}: ${lp}`); }
         o.conditions.forEach((c, i) => {
           if (!OPS[c.op]) errors.push(`${at} → ${o.label} condition ${i + 1}: operator "${c.op}" isn't valid.`);
           if (!okRef(c.left)) errors.push(`${at} → ${o.label} condition ${i + 1}: "${c.left}" doesn't point to anything in this flow.`);
@@ -240,6 +260,10 @@ export function validateFlowSpec(raw, ctx = {}) {
         if (!Object.keys(e.fields).length) errors.push(`${at}: no field is set.`);
         for (const [f, v] of Object.entries(e.fields)) { if (obj) { checkField(obj, f, at, "update"); checkPicklist(obj, f, v, at); } checkRefs(v, at); }
       }
+      if (!e.record && e.object) e.filters.forEach((f, i) => { checkField(e.object, f.field, `${at} filter ${i + 1}`); checkPicklist(e.object, f.field, f.value, `${at} filter ${i + 1}`); checkRefs(f.value, `${at} filter ${i + 1}`); });
+      if (e.type === "updateRecords" && e.record === "$Record" && !before && spec.type === "record") {
+        warnings.push(`${at}: updating the triggering record after save makes Salesforce save it again (and run its automation again). A before-save flow does this faster.`);
+      }
       if (e.object && !e.record && !e.filters.length) warnings.push(`${at}: no filters, so it changes every ${e.object} record.`);
       if (before && e.record === "$Record") errors.push(`${at}: in a before-save flow, change the triggering record with an Assignment, not ${e.type === "deleteRecords" ? "Delete" : "Update"} Records.`);
     }
@@ -261,6 +285,7 @@ export function validateFlowSpec(raw, ctx = {}) {
       if (!e.recipients.length) errors.push(`${at}: who gets the notification?`);
     }
     if (e.type === "subflow" && !e.flow) errors.push(`${at}: pick the flow to call.`);
+    if (e.type === "customError" && spec.type !== "record") errors.push(`${at}: a Custom Error only works in a record-triggered flow.`);
     if (e.type === "customError" && !e.message) errors.push(`${at}: the error needs a message.`);
     if (before && ["createRecords", "deleteRecords", "sendEmail", "postToChatter", "notification", "subflow"].includes(e.type)) {
       errors.push(`${at}: a before-save flow can only change the triggering record; use an after-save flow for ${ELEMENT_LABEL[e.type]}.`);
@@ -269,8 +294,14 @@ export function validateFlowSpec(raw, ctx = {}) {
   // Reachable from the start; record changes inside a loop.
   const byId = new Map(spec.elements.map(e => [e.id, e]));
   const seen = new Set();
-  const walk = id => { if (!id || seen.has(id) || !byId.has(id)) return; seen.add(id); for (const x of nextsOf(byId.get(id))) walk(x.target); };
+  const walk = id => {
+    if (!id || seen.has(id)) return;
+    if (keptIds[id]) { seen.add(id); keptIds[id].forEach(walk); return; }
+    if (!byId.has(id)) return;
+    seen.add(id); for (const x of nextsOf(byId.get(id))) walk(x.target);
+  };
   walk(spec.first);
+  (keptIds.__start_paths || []).forEach(walk);
   spec.elements.filter(e => !seen.has(e.id)).forEach(e => warnings.push(`${e.label} (${e.id}) is never reached from the start.`));
   for (const l of spec.elements.filter(e => e.type === "loop")) {
     const inside = new Set();
@@ -278,6 +309,7 @@ export function validateFlowSpec(raw, ctx = {}) {
     go(l.each);
     for (const id of inside) {
       const e = byId.get(id);
+      if (["sendEmail", "postToChatter", "notification"].includes(e.type)) warnings.push(`${e.label} runs inside the loop ${l.label}: one per record, so a big list can hit email or API limits.`);
       if (["getRecords", "createRecords", "updateRecords", "deleteRecords"].includes(e.type)) warnings.push(`${e.label} runs inside the loop ${l.label}: fine for a few records, but it can hit Salesforce limits; collect records and save them once after the loop.`);
     }
   }
@@ -345,6 +377,22 @@ function directFix(raw, ctx, problem) {
   }
   if (/a before-save flow can only change the triggering record/.test(p)) return {spec: {...s, start: {...s.start, timing: "after"}}, note: "The flow now runs after the record is saved."};
   if (/"is changed" can't be used when the flow runs on create only/.test(p)) return {spec: {...s, start: {...s.start, when: "createOrUpdate"}}, note: "The flow now runs when a record is created or updated."};
+  if (/updating the triggering record after save/.test(p) && !s.elements.some(e => ["createRecords", "deleteRecords", "sendEmail", "postToChatter", "notification", "subflow", "getRecords", "loop"].includes(e.type))) {
+    const before = {...s, start: {...s.start, timing: "before"}};
+    return {spec: {...before, elements: before.elements.map(x => (x.type === "updateRecords" && x.record === "$Record"
+      ? {id: x.id, type: "assignment", label: x.label, next: x.next, fault: "", items: Object.entries(x.fields).map(([f, v]) => ({to: `$Record.${f}`, op: "set", value: v}))} : x))},
+    note: "The flow now runs before save and sets the fields with an Assignment."};
+  }
+  if (/a Custom Error only works in a record-triggered flow/.test(p)) {
+    const id = idIn(p);
+    return {spec: {...s, elements: s.elements.filter(e => e.id !== id).map(e => ({...e, next: e.next === id ? "" : e.next, fault: e.fault === id ? "" : e.fault,
+      ...(e.outcomes ? {outcomes: e.outcomes.map(o => ({...o, next: o.next === id ? "" : o.next}))} : {})}))}, note: "Removed the Custom Error step."};
+  }
+  if (/isn't valid condition logic|uses a condition number that doesn't exist/.test(p)) {
+    if (/^Start conditions/.test(p)) return {spec: {...s, start: {...s.start, filterLogic: "and"}}, note: "Start conditions now all have to match (AND)."};
+    const id = idIn(p);
+    if (id) return {spec: edit(id, e => ({...e, outcomes: (e.outcomes || []).map(o => (logicProblem(o.logic, o.conditions.length) ? {...o, logic: "and"} : o))})), note: "Conditions now all have to match (AND)."};
+  }
   if (/is never reached from the start/.test(p)) {
     const id = idIn(p);
     return {spec: {...s, elements: s.elements.filter(e => e.id !== id)}, note: "Removed the step nothing leads to."};
@@ -382,4 +430,27 @@ export function diffSpecs(a, b) {
   if (!same(x.formulas, y.formulas)) out.push("Changed the formulas.");
   if (!same(x.variables, y.variables)) out.push("Changed the variables.");
   return out;
+}
+
+// Steps that can fail and take a fault path.
+export const FAULTABLE = ["getRecords", "createRecords", "updateRecords", "deleteRecords", "sendEmail", "postToChatter", "notification", "subflow"];
+
+// "Add fault handling": every step that can fail and has no fault path gets
+// one, to a shared step that emails someone ({mode: "email", to}) or stops the
+// save with the error ({mode: "error"}, record-triggered flows only).
+// {spec, count} — count 0 when every step already had one.
+export function addFaultHandling(raw, {mode = "email", to = ""} = {}) {
+  const s = normalizeFlowSpec(raw);
+  const faultTargets = new Set(s.elements.map(e => e.fault).filter(Boolean));
+  const missing = s.elements.filter(e => FAULTABLE.includes(e.type) && !e.fault && !faultTargets.has(e.id));
+  if (!missing.length) return {spec: s, count: 0};
+  const taken = new Set(s.elements.map(e => e.id));
+  let id = "Fault_Handler";
+  for (let i = 2; taken.has(id); i++) id = `Fault_Handler_${i}`;
+  const handler = mode === "error" && s.type === "record"
+    ? {id, type: "customError", label: "Show the error", next: "", fault: "", message: "Something went wrong: {!$Flow.FaultMessage}"}
+    : {id, type: "sendEmail", label: "Email the error", next: "", fault: "", to: [to || "{!$User.Email}"],
+      subject: `Flow ${s.label} failed`, body: "The flow {!$Flow.InterviewGuid} failed:\n{!$Flow.FaultMessage}"};
+  const ids = new Set(missing.map(e => e.id));
+  return {spec: normalizeFlowSpec({...s, elements: [...s.elements.map(e => (ids.has(e.id) ? {...e, fault: id} : e)), handler]}), count: missing.length};
 }

@@ -10,8 +10,64 @@ import {useFfSession} from "../shared/session-state.js";
 import {usersEnsureDebugLevel} from "../shared/apex-debug.js";
 import {loadPermSetList} from "../shared/access-data.js";
 import {UserAccessCheck} from "./access.js";
+import {isExternalUserType, friendlyCloneError} from "../../core/user-clone.js";
 
 const h = React.createElement;
+
+const usrQuery = async soql => (await sfConn.rest(`/services/data/v${apiVersion}/query/?q=` + encodeURIComponent(soql), {useCache: false})).records || [];
+const soqlStr = v => "'" + String(v).replace(/\\/g, "\\\\").replace(/'/g, "\\'") + "'";
+
+// Clone User: the Contact an Experience Cloud user needs. Search contacts (the
+// source user's Account first); contacts that already have a user can't be
+// picked. Or create a new Contact on the source user's Account.
+function ContactPicker({cf, setCf, srcContact}) {
+  const [term, setTerm] = React.useState("");
+  const [rows, setRows] = React.useState(null);
+  const [err, setErr] = React.useState("");
+  const [searching, setSearching] = React.useState(false);
+  const acct = srcContact && srcContact.AccountId;
+  const search = async () => {
+    setErr("");
+    setSearching(true);
+    try {
+      const t = term.trim();
+      const like = t ? `(Name LIKE '%${escapeSoqlLike(t)}%' OR Email LIKE '%${escapeSoqlLike(t)}%')` : "";
+      const where = like || (acct ? `AccountId = ${soqlStr(acct)}` : "");
+      const list = await usrQuery(`SELECT Id, Name, Email, AccountId, Account.Name FROM Contact${where ? " WHERE " + where : ""} ORDER BY LastModifiedDate DESC LIMIT 20`);
+      const ids = list.map(c => c.Id);
+      const taken = new Set(ids.length
+        ? (await usrQuery(`SELECT ContactId FROM User WHERE ContactId IN (${ids.map(soqlStr).join(",")})`)).map(u => u.ContactId)
+        : []);
+      const mine = c => (acct && c.AccountId === acct ? 0 : 1);
+      setRows(list.map(c => ({id: c.Id, name: c.Name, email: c.Email || "", account: (c.Account && c.Account.Name) || "", accountId: c.AccountId, taken: taken.has(c.Id)}))
+        .sort((a, b) => mine(a) - mine(b)));
+    } catch (e) { setErr(e.message); } finally { setSearching(false); }
+  };
+  React.useEffect(() => { search(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const pick = c => setCf({...cf, contactId: c.id, contactLabel: `${c.name}${c.account ? " · " + c.account : ""}`, newContact: false});
+  return h("div", {className: "usr-contact insp-field insp-field-grow"},
+    h("span", null, "Contact * (Experience Cloud user)"),
+    h("div", {className: "insp-meta"}, "Experience Cloud users need their own Contact. Each Contact can have only one user.",
+      srcContact ? ` Source: ${srcContact.Name}${srcContact.Account ? " · " + srcContact.Account.Name : ""}.` : ""),
+    cf.contactId && h("div", {className: "insp-ok"}, "Selected: " + cf.contactLabel,
+      h("button", {type: "button", className: "btn btn-secondary btn-sm", style: {marginLeft: 8}, onClick: () => setCf({...cf, contactId: "", contactLabel: ""})}, "Change")),
+    cf.newContact && h("div", {className: "insp-ok"}, `A new Contact (${`${cf.firstName} ${cf.lastName}`.trim() || "from the name above"}) is created${srcContact && srcContact.Account ? " on " + srcContact.Account.Name : ""}.`,
+      h("button", {type: "button", className: "btn btn-secondary btn-sm", style: {marginLeft: 8}, onClick: () => setCf({...cf, newContact: false})}, "Change")),
+    !cf.contactId && !cf.newContact && h("div", null,
+      h("div", {style: {display: "flex", gap: 6}},
+        h("input", {value: term, placeholder: "Search contacts by name or email", "aria-label": "Search contacts",
+          onChange: e => setTerm(e.target.value), onKeyDown: e => { if (e.key === "Enter") { e.preventDefault(); search(); } }}),
+        h("button", {type: "button", className: "btn btn-secondary btn-sm", disabled: searching, onClick: search}, searching ? "Searching…" : "Search")),
+      err && h("div", {className: "insp-error"}, err),
+      rows && h("div", {className: "usr-contact-list", role: "list"},
+        rows.length ? rows.map(c => h("button", {key: c.id, type: "button", role: "listitem", className: "usr-contact-row", disabled: c.taken,
+          title: c.taken ? "This Contact already has a user" : "Use this Contact", onClick: () => pick(c)},
+          h("b", null, c.name), h("span", null, [c.email, c.account].filter(Boolean).join(" · ")),
+          c.taken && h("span", {className: "usr-contact-taken"}, "already has a user")))
+          : h("div", {className: "insp-meta"}, "No contacts found.")),
+      acct && h("button", {type: "button", className: "btn btn-secondary btn-sm", style: {marginTop: 6},
+        onClick: () => setCf({...cf, newContact: true, contactId: ""})}, `+ Create a new Contact${srcContact.Account ? " on " + srcContact.Account.Name : ""}`)));
+}
 
 function ffTruthy(v) {
   return v === true || v === "true";
@@ -555,7 +611,8 @@ function UsersTab() {
     try {
       const [profRes, roleRes, perms] = await Promise.all([
         sfConn.rest(`/services/data/v${apiVersion}/query/?q=` +
-          encodeURIComponent("SELECT Id, Name FROM Profile ORDER BY Name"), {useCache: false}),
+          encodeURIComponent("SELECT Id, Name, UserType, UserLicense.Name FROM Profile ORDER BY Name"), {useCache: false})
+          .catch(() => sfConn.rest(`/services/data/v${apiVersion}/query/?q=` + encodeURIComponent("SELECT Id, Name FROM Profile ORDER BY Name"), {useCache: false})),
         sfConn.rest(`/services/data/v${apiVersion}/query/?q=` +
           encodeURIComponent("SELECT Id, Name FROM UserRole ORDER BY Name"), {useCache: false})
           .catch(() => ({records: []})),
@@ -577,7 +634,14 @@ function UsersTab() {
           "from Salesforce, so there is nothing reliable to copy. Check your access to this user and try again.");
       }
       setSrcRec(rec);
-      setProfiles((profRes.records || []).map(p => ({id: p.Id, name: p.Name})));
+      // The source's own Contact (Experience Cloud users): shown for reference,
+      // and its Account is where new contacts go / are searched first.
+      let srcContact = null;
+      if (rec.ContactId) {
+        srcContact = (await usrQuery(`SELECT Id, Name, AccountId, Account.Name FROM Contact WHERE Id = ${soqlStr(rec.ContactId)}`).catch(() => []))[0] || null;
+        if (mine !== selSeq.current) return;
+      }
+      setProfiles((profRes.records || []).map(p => ({id: p.Id, name: p.Name, userType: p.UserType || "", license: (p.UserLicense && p.UserLicense.Name) || ""})));
       setRoles((roleRes.records || []).map(r => ({id: r.Id, name: r.Name})));
       const {ps, psg, groups} = perms;
       setSrcPerms({ps, psg, groups});
@@ -594,6 +658,10 @@ function UsersTab() {
         psIds: [...ps, ...psg].map(p => p.id),
         grpIds: groups.map(g => g.id),
         active: true,
+        contactId: "",
+        contactLabel: "",
+        newContact: false,
+        srcContact,
         locale: {
           TimeZoneSidKey: rec.TimeZoneSidKey,
           LocaleSidKey: rec.LocaleSidKey,
@@ -610,6 +678,11 @@ function UsersTab() {
     }
   };
 
+  // The picked profile is an Experience Cloud / portal one (needs a Contact).
+  const externalProfile = () => {
+    const p = cf && profiles.find(x => x.id === cf.profileId);
+    return p ? isExternalUserType(p.userType) : !!(cf && cf.srcContact);
+  };
   const validateClone = () => {
     if (!cf) return "Still loading the source user — wait a moment.";    if (!cf.lastName.trim()) return "Last Name is required";
     if (!cf.email.trim()) return "Email is required";
@@ -617,6 +690,7 @@ function UsersTab() {
     if (!cf.profileId) return compSel.profile
       ? "Pick a profile"
       : "Pick a profile (or re-check Profile to copy the source profile)";
+    if (externalProfile() && !cf.contactId && !cf.newContact) return "Pick a Contact (Experience Cloud users need one)";
     return null;
   };
 
@@ -650,12 +724,36 @@ function UsersTab() {
         ProfileId: cf.profileId,
         IsActive: !!cf.active
       };
-      if (cf.roleId) body.UserRoleId = cf.roleId;
-      const created = await sfConn.rest(`/services/data/v${apiVersion}/sobjects/User`, {
-        method: "POST",
-        useCache: false,
-        body
-      });
+      // Experience Cloud users: a Contact is required, and Salesforce gives
+      // them the role of their Contact's Account (the source's portal role
+      // belongs to another Account), so no role is sent.
+      const external = externalProfile();
+      let newContactId = null;
+      if (external) {
+        if (cf.newContact) {
+          const c = await sfConn.rest(`/services/data/v${apiVersion}/sobjects/Contact`, {method: "POST", useCache: false,
+            body: {FirstName: firstName || undefined, LastName: lastName, Email: email, AccountId: cf.srcContact && cf.srcContact.AccountId}});
+          newContactId = c && c.id;
+          if (!newContactId) throw new Error("Contact create returned no Id");
+          body.ContactId = newContactId;
+        } else body.ContactId = cf.contactId;
+      } else if (cf.roleId) body.UserRoleId = cf.roleId;
+      let created;
+      try {
+        created = await sfConn.rest(`/services/data/v${apiVersion}/sobjects/User`, {
+          method: "POST",
+          useCache: false,
+          body
+        });
+      } catch (e) {
+        let msg = external ? friendlyCloneError(e.message) : e.message;
+        if (newContactId) {
+          const undone = await sfConn.rest(`/services/data/v${apiVersion}/sobjects/Contact/${newContactId}`, {method: "DELETE", useCache: false, responseType: "text"})
+            .then(() => true, () => false);
+          msg += undone ? " The new Contact was deleted again." : ` The new Contact (${newContactId}) could not be deleted; delete it in Salesforce.`;
+        }
+        throw new Error(msg);
+      }
       newId = created && created.id;
       if (!newId) throw new Error("User create returned no Id");
       // 2. Optional password (admin-set).
@@ -1252,6 +1350,7 @@ function UsersTab() {
               )
             )
           ),
+          externalProfile() && h(ContactPicker, {cf, setCf, srcContact: cf.srcContact}),
           h("label", {className: "insp-check"},
             h("input", {
               type: "checkbox",
@@ -1289,9 +1388,12 @@ function UsersTab() {
              ["Profile", compSel.profile
                ? ((profiles.find(p => p.id === cf.profileId) || {}).name || detail && detail.profile || "—")
                : "— excluded —"],
-             ["Role", compSel.roles
+             ["Role", externalProfile() ? "Set by Salesforce from the Contact's Account (Experience Cloud user)" : compSel.roles
                ? ((roles.find(r => r.id === cf.roleId) || {}).name || "— none —")
                : "— excluded —"],
+             ...(externalProfile() ? [["Contact", cf.newContact
+               ? `New Contact${cf.srcContact && cf.srcContact.Account ? " on " + cf.srcContact.Account.Name : ""}`
+               : cf.contactLabel || "—"]] : []),
              ["Permission sets", compSel.ps ? `${cf.psIds.length} selected` : "— excluded —"],
              ["Groups", compSel.groups ? `${cf.grpIds.length} selected` : "— excluded —"],
              ["Active", cf.active ? "Yes" : "No"],

@@ -125,7 +125,7 @@ Details → [docs/FEATURES.md#1-getting-around](docs/FEATURES.md#1-getting-aroun
 
 Details → [docs/FEATURES.md#2-ai-object-builder-](docs/FEATURES.md#2-ai-object-builder-)
 
-### AI Builder ✨
+### AI Admin ✨ (formerly AI Builder)
 
 A tab next to the Object Builder: describe what you want in plain words, for example "a report for my
 sales reps showing their recently closed opportunities".
@@ -139,11 +139,11 @@ sales reps showing their recently closed opportunities".
 - Custom objects, validation rules, Apex, triggers, Lightning components and SOQL go to the builder that
   already does them, with your request filled in.
 
-<img src="docs/screenshots/ai-builder.png" alt="AI Builder: a plain-words report request answered with three quick questions" width="720">
+<img src="docs/screenshots/ai-builder.png" alt="AI Admin: a plain-words report request answered with three quick questions" width="720">
 
 ### ⚡ AI Flows ✨
 
-A third Builder tab (next to the Object Builder and the AI Builder) that builds real Salesforce Flows from plain English,
+A third Builder tab (next to the Object Builder and the AI Admin) that builds real Salesforce Flows from plain English,
 modelled on Salesforce's own "Build flows with AI".
 
 - **Describe it** or pick a sample (Salesforce's four: update related records, send a notification, send an email,
@@ -700,6 +700,18 @@ Picklists can also use an org **global value set**, or depend on a **controlling
 **history tracking** and **help text**.
 
 ## What's New
+
+### v2.4.6
+- **Clone User for Experience Cloud users** — pick the new user's Contact (or create one on the same Account);
+  the role comes from the Contact's Account
+
+### v2.4.5
+- **⚡ AI Flows** — plain English → a plan → a real Salesforce Flow, drawn, validated and saved as a Draft you
+  open in Flow Builder; chat in Plan or Do mode with Fix it next to every problem
+- **Change an existing flow** — Pick a flow… opens it; steps AI Flows can't describe are kept untouched; saving adds
+  a new Draft version and Undo restores the previously active version
+- **🛡 Add fault handling** — one click gives every step that can fail a fault path
+- **AI Builder is now ✨ AI Admin**
 
 ### v2.4.4
 - **SandShift source zip in Salesforce DX format** — Package → Source zip (SFDX) gives a DX project (force-app,

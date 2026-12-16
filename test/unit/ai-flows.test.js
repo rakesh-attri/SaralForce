@@ -1,12 +1,13 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {normalizeFlowSpec, validateFlowSpec, autoFixFlow, nextsOf} from "../../addon/core/ai-flows/spec.js";
-import {compileFlow, flowBuilderPath} from "../../addon/core/ai-flows/compile.js";
+import {normalizeFlowSpec, validateFlowSpec, autoFixFlow, nextsOf, addFaultHandling} from "../../addon/core/ai-flows/spec.js";
+import {compileFlow, flowBuilderPath, nextWeekday} from "../../addon/core/ai-flows/compile.js";
 import {flowToXml, orderedKeys, flowPackageXml} from "../../addon/core/ai-flows/flow-xml.js";
 import {parsePlan, specSystem, SAMPLES} from "../../addon/core/ai-flows/prompts.js";
 import {flowDiagram} from "../../addon/core/org-guide.js";
 import {flowSteps} from "../../addon/core/metadata.js";
-import {addFlowDescribes, flowsLlm} from "../../scripts/mock-flows.js";
+import {addFlowDescribes, flowsLlm, SEEDED_FLOW} from "../../scripts/mock-flows.js";
+import {decompileFlow, mergeKept} from "../../addon/core/ai-flows/decompile.js";
 
 // Org context built from the mock org's describes.
 const field = (name, type, label, extra = {}) => ({name, type, label: label || name, nillable: true, createable: true, updateable: true, picklistValues: [], ...extra});
@@ -173,4 +174,82 @@ test("chat: change lists, the chat prompt, and the mock's Plan / Do replies", as
   assert.match(why.reply, /Colour__c/);
   const change = JSON.parse(flowsLlm(sys, chatUser({spec: a, message: "only contacts with an email"})));
   assert.equal(change.spec.start.filters[0].field, "Email");
+});
+
+test("review fixes: weekday, delete prior, update filters, custom logic, new warnings", () => {
+  const wed = Date.UTC(2026, 11, 10); // a Thursday
+  assert.equal(nextWeekday("Wed", wed), "2026-12-16");
+  const sched = {label: "Weekly", type: "scheduled", start: {frequency: "weekly", weekday: "wednesday", startTime: "10:00"},
+    elements: [{id: "Get_All", type: "getRecords", object: "Account", getFirst: false}]};
+  assert.equal(normalizeFlowSpec(sched).start.weekday, "Wed");
+  assert.equal(compileFlow(sched, {now: wed}).start.schedule.startDate, "2026-12-16");
+  assert.equal(compileFlow({...sched, start: {...sched.start, startDate: "2026-12-11"}}, {now: wed}).start.schedule.startDate, "2026-12-16");
+  const v1 = validateFlowSpec(sched, ctxOf(["Account"]));
+  assert.ok(v1.warnings.some(w => /no filters, so it gets every Account/.test(w)));
+
+  const del = {label: "D", type: "record", start: {object: "Account", when: "delete"},
+    elements: [{id: "D1", type: "decision", outcomes: [{id: "O1", label: "Was", conditions: [{left: "$Record__Prior.Name", op: "=", value: "x"}]}]}]};
+  assert.ok(validateFlowSpec(del, ctxOf(["Account"])).errors.some(e => /\$Record__Prior/.test(e)));
+
+  const upd = {label: "U", type: "autolaunched", elements: [{id: "U1", type: "updateRecords", object: "Account",
+    filters: [{field: "Nope", op: "=", value: "1"}], fields: {Phone: "1"}}, {id: "E1", type: "customError", message: "no"}]};
+  upd.elements[0].next = "E1";
+  const v2 = validateFlowSpec(upd, ctxOf(["Account"]));
+  assert.ok(v2.errors.some(e => /has no field "Nope"/.test(e)));
+  const ce = v2.errors.find(e => /Custom Error only works/.test(e));
+  assert.ok(ce);
+  assert.ok(!autoFixFlow(upd, ctxOf(["Account"]), ce).spec.elements.some(e => e.id === "E1"));
+
+  const logic = {label: "L", type: "record", start: {object: "Account", when: "update", filters: [{field: "Name", op: "=", value: "a"}, {field: "Phone", op: "isNull", value: false}], filterLogic: "1 OR 2"},
+    elements: [{id: "D1", type: "decision", outcomes: [{id: "O1", label: "Big", logic: "1 AND 3", conditions: [{left: "$Record.Name", op: "=", value: "a"}, {left: "$Record.Phone", op: "isChanged", value: true}]}]}]};
+  const m = compileFlow(logic);
+  assert.equal(m.start.filterLogic, "1 OR 2");
+  const v3 = validateFlowSpec(logic, ctxOf(["Account"]));
+  const lp = v3.errors.find(e => /condition number that doesn't exist/.test(e));
+  assert.ok(lp);
+  assert.equal(autoFixFlow(logic, ctxOf(["Account"]), lp).spec.elements[0].outcomes[0].logic, "and");
+
+  const self = {label: "S", type: "record", start: {object: "Account", when: "update", timing: "after"},
+    elements: [{id: "Up", type: "updateRecords", record: "$Record", fields: {Phone: "1"}}]};
+  const w = validateFlowSpec(self, ctxOf(["Account"])).warnings.find(x => /triggering record after save/.test(x));
+  assert.ok(w);
+  const fixed = autoFixFlow(self, ctxOf(["Account"]), w).spec;
+  assert.equal(fixed.start.timing, "before");
+  assert.equal(fixed.elements[0].type, "assignment");
+});
+
+test("edit an existing flow: metadata back to the spec, kept steps go back untouched", () => {
+  // Every sample: compile → decompile → compile gives the same flow.
+  for (const sample of SAMPLES.slice(0, 5)) {
+    const r = JSON.parse(flowsLlm("You write the spec of ONE Salesforce Flow", `Request: ${sample.text}`));
+    const meta = compileFlow(r.spec, {apiVersion: "68.0", now: 0});
+    const back = decompileFlow(meta, {apiName: normalizeFlowSpec(r.spec).apiName});
+    assert.deepEqual(back.kept.labels, [], sample.title);
+    assert.deepEqual(compileFlow(back.spec, {apiVersion: "68.0", now: 0}), meta, sample.title);
+  }
+  const {spec, kept} = decompileFlow(SEEDED_FLOW, {apiName: "Case_Escalation_Alert"});
+  assert.equal(spec.type, "record");
+  assert.equal(spec.start.when, "update");
+  assert.deepEqual(spec.elements.map(e => e.id), ["Get_Open_Cases", "Raise_Priority"]);
+  assert.deepEqual(kept.labels.map(k => k.id), ["Sort_Cases"]);
+  const v = validateFlowSpec(spec, {...ctxOf(["Case"]), kept: kept.ids});
+  assert.deepEqual(v.errors, []);
+  assert.ok(!v.warnings.some(w => /never reached/.test(w)));
+  const merged = mergeKept(compileFlow(v.spec, {apiVersion: "68.0"}), kept, SEEDED_FLOW);
+  assert.deepEqual(merged.collectionProcessors, SEEDED_FLOW.collectionProcessors);
+  assert.equal(merged.recordLookups[0].connector.targetReference, "Sort_Cases");
+  assert.ok(flowToXml(merged).includes("<collectionProcessors>"));
+  assert.throws(() => decompileFlow({processType: "Flow"}), /Screen flows/);
+});
+
+test("add fault handling: one shared fault step for every step that can fail", () => {
+  const r = addFaultHandling(LEAD, {mode: "email", to: "admin@example.com"});
+  assert.ok(r.count >= 1);
+  const handler = r.spec.elements.find(e => e.id === "Fault_Handler");
+  assert.equal(handler.type, "sendEmail");
+  assert.ok(r.spec.elements.filter(e => e.type === "postToChatter").every(e => e.fault === "Fault_Handler"));
+  assert.equal(addFaultHandling(r.spec).count, 0);
+  const err = addFaultHandling(LEAD, {mode: "error"}).spec.elements.find(e => e.id === "Fault_Handler");
+  assert.equal(err.type, "customError");
+  assert.deepEqual(validateFlowSpec(addFaultHandling(LEAD, {mode: "error"}).spec, ctxOf(["Lead"])).errors, []);
 });

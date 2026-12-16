@@ -20,6 +20,7 @@ import {addOrgGuideMock, orgGuideLlm, addOrgGuideDescribes, addOrgGuideApps, add
 import {mockGithub, githubState, resetGithub} from "./mock-github.js";
 import {analyticsRest, analyticsSoap, analyticsLlm, analyticsState, resetAnalytics} from "./mock-analytics.js";
 import {addFlowDescribes, flowsRest, flowsLlm} from "./mock-flows.js";
+import {addCommunity} from "./mock-community.js";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const addonDir = path.join(root, "addon");
@@ -150,6 +151,8 @@ const sobjectList = ["Account", "Contact", "Opportunity", "Case", "Lead", "User"
 // Large table for result paging and "Fetch more" (Salesforce pages by 2000).
 const contacts = Array.from({length: 45000}, (_, i) => ({Id: "003" + String(i).padStart(12, "0") + "AAA", LastName: "Contact " + (i + 1), Name: "Contact " + (i + 1), Email: "c" + (i + 1) + "@demo.test",
   AccountId: i < 3 ? accounts[0].Id : null, CreatedDate: iso((i + 1) * 3600e3)}));
+// Clone User: an Experience Cloud user, contact search, Contact create.
+const communityRest = addCommunity({profiles, users, contacts, accounts});
 // Field history of the first account.
 const accountHistory = [
   {Id: "017000000000001AAA", AccountId: accounts[0].Id, Field: "Industry", OldValue: "Technology", NewValue: "Manufacturing", CreatedDate: iso(2 * 86400e3), CreatedBy: {Name: "Priya Nair"}},
@@ -397,6 +400,7 @@ function api(req, res, url) {
   if (/\/tooling\/runTestsAsynchronous\/?$/.test(p) && req.method === "POST") return json(res, 200, TEST_JOB);
   if (p.startsWith("/services/Soap/s/") && req.method === "POST") return mockExecuteAnonymous(req, res);
   // AI Builder: Reports & Dashboards REST, Folders REST (before the other mocks).
+  if (communityRest(req, res, url)) return undefined;
   if (flowsRest(req, res, url, json)) return undefined;
   if (analyticsRest(req, res, url, json)) return undefined;
   if (omniRest(req, res, url, json, {org2Session: OMNI_ORG2})) return undefined;

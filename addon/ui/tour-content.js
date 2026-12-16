@@ -70,6 +70,23 @@ export const SETTINGS_TOUR = {
 // Highlights per release, shown once after an update (newest first).
 export const RELEASE_NOTES = [
   {
+    version: "2.4.6",
+    title: "What's new in SaralForce 2.4.6",
+    items: [
+      "Clone User handles Experience Cloud users: pick the new user's Contact (contacts that already have a user are marked) or create a new Contact on the same Account. The role comes from the Contact's Account."
+    ]
+  },
+  {
+    version: "2.4.5",
+    title: "What's new in SaralForce 2.4.5",
+    items: [
+      "⚡ AI Flows (Builder → AI Flows): describe an automation in plain English; it plans it, builds a real Salesforce Flow, draws it, validates it and saves it as a Draft you open in Flow Builder. Chat to change it in Plan or Do mode, with Fix it next to every problem.",
+      "Change an existing flow: Pick a flow… opens a record-triggered, scheduled or autolaunched flow; steps it can't describe are kept untouched, and saving adds a new Draft version.",
+      "🛡 Add fault handling gives every step that can fail a fault path in one click; Undo now makes the previously active version active again.",
+      "The AI Builder tab is now ✨ AI Admin."
+    ]
+  },
+  {
     version: "2.4.4",
     title: "What's new in SaralForce 2.4.4",
     items: [
