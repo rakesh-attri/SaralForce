@@ -701,6 +701,10 @@ Picklists can also use an org **global value set**, or depend on a **controlling
 
 ## What's New
 
+### v2.4.6
+- **Clone User for Experience Cloud users** — pick the new user's Contact (or create one on the same Account);
+  the role comes from the Contact's Account
+
 ### v2.4.5
 - **⚡ AI Flows** — plain English → a plan → a real Salesforce Flow, drawn, validated and saved as a Draft you
   open in Flow Builder; chat in Plan or Do mode with Fix it next to every problem

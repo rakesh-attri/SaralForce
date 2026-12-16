@@ -70,6 +70,13 @@ export const SETTINGS_TOUR = {
 // Highlights per release, shown once after an update (newest first).
 export const RELEASE_NOTES = [
   {
+    version: "2.4.6",
+    title: "What's new in SaralForce 2.4.6",
+    items: [
+      "Clone User handles Experience Cloud users: pick the new user's Contact (contacts that already have a user are marked) or create a new Contact on the same Account. The role comes from the Contact's Account."
+    ]
+  },
+  {
     version: "2.4.5",
     title: "What's new in SaralForce 2.4.5",
     items: [
