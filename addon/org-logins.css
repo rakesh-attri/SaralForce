@@ -1,0 +1,76 @@
+:root {
+  --ol-bg: #ffffff;
+  --ol-fg: #181b25;
+  --ol-muted: #5c6478;
+  --ol-card: #f5f7fb;
+  --ol-border: #dde2ec;
+  --ol-accent: #ff8a1f;
+  --ol-accent-fg: #1a1205;
+  --ol-primary: #0b5cab;
+  --ol-danger: #c23934;
+  --ol-input: #ffffff;
+}
+html.dark {
+  --ol-bg: #0b0f19;
+  --ol-fg: #e8ebf3;
+  --ol-muted: #98a1b6;
+  --ol-card: #141a2a;
+  --ol-border: #273049;
+  --ol-primary: #5aa7ff;
+  --ol-danger: #ff6b66;
+  --ol-input: #0f1422;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--ol-bg);
+  color: var(--ol-fg);
+  font: 13px/1.45 "Salesforce Sans", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+}
+.ol { display: flex; flex-direction: column; height: 100%; }
+.ol-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 10px 12px; border-bottom: 1px solid var(--ol-border);
+}
+.ol-title { font-weight: 700; font-size: 14px; }
+.ol-sub { color: var(--ol-muted); font-size: 11px; }
+.ol-body { flex: 1; overflow: auto; padding: 12px; }
+.ol-foot { padding: 10px 12px; border-top: 1px solid var(--ol-border); display: flex; gap: 8px; justify-content: space-between; align-items: center; }
+.ol-icon-btn {
+  background: none; border: 0; color: var(--ol-muted); cursor: pointer; font-size: 18px; line-height: 1; padding: 2px 6px; border-radius: 4px;
+}
+.ol-icon-btn:hover { color: var(--ol-fg); background: var(--ol-card); }
+.ol-btn {
+  font: inherit; font-weight: 600; border-radius: 6px; padding: 6px 12px; cursor: pointer;
+  border: 1px solid var(--ol-border); background: var(--ol-card); color: var(--ol-fg);
+}
+.ol-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.ol-btn-primary { background: var(--ol-accent); border-color: var(--ol-accent); color: var(--ol-accent-fg); }
+.ol-btn-link { background: none; border: 0; color: var(--ol-primary); padding: 4px 2px; font-weight: 500; }
+.ol-btn-danger { color: var(--ol-danger); }
+.ol-btn-sm { padding: 3px 8px; font-size: 12px; }
+.ol-card {
+  background: var(--ol-card); border: 1px solid var(--ol-border); border-radius: 8px; padding: 10px; margin-bottom: 8px;
+}
+.ol-card-top { display: flex; align-items: center; gap: 6px; }
+.ol-name { font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ol-user { color: var(--ol-muted); font-size: 12px; margin: 2px 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ol-actions { display: flex; gap: 6px; align-items: center; }
+.ol-actions .ol-spacer { flex: 1; }
+.ol-badge { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 10px; text-transform: uppercase; letter-spacing: .03em; }
+.ol-badge-production { background: #fde2e1; color: #8e1b17; }
+.ol-badge-sandbox { background: #dff3e4; color: #1f6b35; }
+.ol-badge-custom { background: #e1ecfb; color: #0b4a8f; }
+.ol-field { display: block; margin-bottom: 10px; }
+.ol-field > span { display: block; font-weight: 600; font-size: 12px; margin-bottom: 3px; }
+.ol-input, .ol-select {
+  width: 100%; font: inherit; padding: 7px 9px; border-radius: 6px;
+  border: 1px solid var(--ol-border); background: var(--ol-input); color: var(--ol-fg);
+}
+.ol-input:focus, .ol-select:focus { outline: 2px solid var(--ol-primary); outline-offset: -1px; }
+.ol-pw { display: flex; gap: 6px; }
+.ol-pw .ol-input { flex: 1; }
+.ol-hint { color: var(--ol-muted); font-size: 12px; margin: 0 0 10px; }
+.ol-error { color: var(--ol-danger); font-size: 12px; margin: 0 0 10px; }
+.ol-empty { text-align: center; color: var(--ol-muted); padding: 24px 8px; }
+.ol-center { max-width: 280px; margin: 12px auto 0; }

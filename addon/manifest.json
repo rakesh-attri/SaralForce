@@ -104,6 +104,18 @@
         "https://*.force.com/*",
         "https://*.builder.salesforce-experience.com/*"
       ]
+    },
+    {
+      "resources": [
+        "org-logins.html"
+      ],
+      "matches": [
+        "https://login.salesforce.com/*",
+        "https://test.salesforce.com/*",
+        "https://*.my.salesforce.com/*",
+        "https://*.my.salesforce.mil/*",
+        "https://*.my.sfcrmproducts.cn/*"
+      ]
     }
   ],
   "incognito": "split",

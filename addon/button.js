@@ -63,6 +63,8 @@
 
     if (!sfHost) return;
 
+    fillPendingLogin();
+
     sendToExtension({message: "getSfHost", url: currentUrl}, (response) => {
       if (response) {
         sfHost = response;
@@ -329,7 +331,81 @@
     });
   }
 
+  // ─── Org Logins (Salesforce login pages only) ──────────────────────
+  // The standard login form, on login.salesforce.com, test.salesforce.com
+  // or a My Domain login page.
+  function isLoginPage() {
+    if (window.top !== window) return false;
+    const form = document.getElementById("login_form");
+    return !!(form && document.getElementById("username") && document.getElementById("password"));
+  }
+
+  let orgLoginsEl = null;
+
+  function closeOrgLogins() {
+    if (orgLoginsEl) orgLoginsEl.remove();
+    orgLoginsEl = null;
+  }
+
+  function toggleOrgLogins() {
+    if (orgLoginsEl) { closeOrgLogins(); return; }
+    if (launcherTip) dismissLauncherTip();
+    const wrap = document.createElement("div");
+    wrap.id = "sfoc-org-logins-host";
+    wrap.style.cssText = `
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      width: 360px;
+      height: min(520px, calc(100vh - 32px));
+      z-index: 2147483646;
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+      background: #0B0F19;
+    `;
+    const iframe = document.createElement("iframe");
+    iframe.id = "sfoc-org-logins-iframe";
+    iframe.title = "SaralForce Org Logins";
+    iframe.style.cssText = "border:0;width:100%;height:100%;display:block;";
+    iframe.src = chrome.runtime.getURL("org-logins.html");
+    wrap.appendChild(iframe);
+    document.body.appendChild(wrap);
+    orgLoginsEl = wrap;
+  }
+
+  // A saved login started from the panel: the worker hands the credentials
+  // over once, only to this tab's top frame on the org's own login host.
+  function fillPendingLogin() {
+    if (!isLoginPage()) return;
+    sendToExtension({message: "orgLoginPending"}, (creds) => {
+      if (!creds || !creds.username || !creds.password) return;
+      const user = document.getElementById("username");
+      const pw = document.getElementById("password");
+      const setVal = (el, v) => {
+        el.value = v;
+        el.dispatchEvent(new Event("input", {bubbles: true}));
+        el.dispatchEvent(new Event("change", {bubbles: true}));
+      };
+      setVal(user, creds.username);
+      setVal(pw, creds.password);
+      const btn = document.getElementById("Login");
+      if (btn) btn.click();
+      else document.getElementById("login_form").requestSubmit();
+    });
+  }
+
+  window.addEventListener("message", (event) => {
+    if (!event.data || event.data.type !== "sfoc-close-org-logins") return;
+    const ifr = document.getElementById("sfoc-org-logins-iframe");
+    if (ifr && event.source === ifr.contentWindow && event.origin === PANEL_ORIGIN) closeOrgLogins();
+  });
+
   function toggleSidebar() {
+    if (isLoginPage()) {
+      toggleOrgLogins();
+      return;
+    }
     if (sidebarOpen) {
       closeSidebar();
     } else {
@@ -1167,7 +1243,10 @@
 
   chrome.runtime.onMessage.addListener((request) => {
     if (request.msg === "shortcut_pressed" && request.command === "open-object-creator") {
-      if (sidebarOpen) {
+      if (window.top !== window) return;
+      if (isLoginPage()) {
+        toggleOrgLogins();
+      } else if (sidebarOpen) {
         closeSidebar();
       } else {
         openSidebar();

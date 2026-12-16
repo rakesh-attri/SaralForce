@@ -852,10 +852,10 @@
     "semantic_hash": ""
   },
   "addon/inspector/tabs/users.js": {
-    "mtime": 1794489875.719795,
-    "seen": 1795677115.6827188,
-    "ast_hash": "5b96da4b69e05c22c36d3d1c085f0942",
-    "semantic_hash": "5b96da4b69e05c22c36d3d1c085f0942"
+    "mtime": 1797425529.8681202,
+    "seen": 1797425804.7975347,
+    "ast_hash": "468cdb812419d3b5970f929d11ad177c",
+    "semantic_hash": ""
   },
   "addon/llm/claude.js": {
     "mtime": 1795744260.302186,
@@ -900,9 +900,9 @@
     "semantic_hash": "a5c89686bcc112e96c4e5eb9e423337f"
   },
   "addon/manifest.json": {
-    "mtime": 1796891373.532947,
-    "seen": 1796906260.0606096,
-    "ast_hash": "d12d420ddcba63f1abc735e38b791d24",
+    "mtime": 1797154706.121627,
+    "seen": 1797425804.797565,
+    "ast_hash": "fc9329aa8e36c1ac0283b68d7c474d9d",
     "semantic_hash": ""
   },
   "addon/object-creator.js": {
@@ -966,9 +966,9 @@
     "semantic_hash": "a2453dddae737fe31557b1edfdae9653"
   },
   "addon/ui/tour-content.js": {
-    "mtime": 1796891373.5360372,
-    "seen": 1796906260.0606651,
-    "ast_hash": "a26076169eb6bd9fb3956c7be4c6db43",
+    "mtime": 1797154706.4568348,
+    "seen": 1797425804.7976172,
+    "ast_hash": "dd31f3b7aef1f2b7a82371b8787e7e8d",
     "semantic_hash": ""
   },
   "addon/ui/tour-runner.js": {
@@ -996,9 +996,9 @@
     "semantic_hash": "847dc5e54c7da62151f88f51bce0d4ea"
   },
   "package.json": {
-    "mtime": 1796891373.5339682,
-    "seen": 1796906260.0606935,
-    "ast_hash": "5bbe148f0b8eb1b32147a60d744b14d3",
+    "mtime": 1797154706.1977956,
+    "seen": 1797425804.7976427,
+    "ast_hash": "0d04121a04d730eb9495277426d5ee2a",
     "semantic_hash": ""
   },
   "scripts/copy-react.cjs": {
@@ -1008,9 +1008,9 @@
     "semantic_hash": "86b8cdf36b92b808604a928773313ca1"
   },
   "scripts/dev-server.js": {
-    "mtime": 1796905603.7439394,
-    "seen": 1796906260.0607004,
-    "ast_hash": "7379386e3fde014a6403d60317479af4",
+    "mtime": 1797425590.2886586,
+    "seen": 1797425804.7976494,
+    "ast_hash": "247ea30cddd9906e1dbb704a1b87d0de",
     "semantic_hash": ""
   },
   "scripts/mock-access-metadata.js": {
@@ -1470,9 +1470,9 @@
     "semantic_hash": "6b142fa048d17ddc640859c3128de6a3"
   },
   "README.md": {
-    "mtime": 1796915473.1942441,
-    "seen": 1796915575.808319,
-    "ast_hash": "76da611e7e1ece811d82123f7cbf53db",
+    "mtime": 1797154706.4568348,
+    "seen": 1797425804.7979617,
+    "ast_hash": "9fd826ccc044d89b3398dd5b7b0bb6cb",
     "semantic_hash": ""
   },
   "THIRD-PARTY-NOTICES.md": {
@@ -2061,6 +2061,24 @@
     "mtime": 1796915700.8195705,
     "seen": 1796916077.424095,
     "ast_hash": "0fd92b4946064cedcf0d480724260071",
+    "semantic_hash": ""
+  },
+  "addon/core/user-clone.js": {
+    "mtime": 1797425663.563336,
+    "seen": 1797425804.7972534,
+    "ast_hash": "f0cba546c63e303f122c22bf352f0ed7",
+    "semantic_hash": ""
+  },
+  "scripts/mock-community.js": {
+    "mtime": 1797425751.3970568,
+    "seen": 1797425804.79766,
+    "ast_hash": "992ca64b142a6e2cc20dec2c6ae03b98",
+    "semantic_hash": ""
+  },
+  "test/unit/user-clone.test.js": {
+    "mtime": 1797425635.632305,
+    "seen": 1797425804.7979484,
+    "ast_hash": "f20556f710a0ebfa7bebbe43bcf1bbcb",
     "semantic_hash": ""
   },
   "package-lock.json": {
