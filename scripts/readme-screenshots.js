@@ -267,6 +267,20 @@ const SHOTS = {
 
 // Shots that are not the panel.
 const PAGES = {
+  "ai-flows": async (page) => {
+    // ⚡ AI Flows: Salesforce's "Send an Email" sample, planned and built.
+    await page.goto(`${BASE_URL}/smoke.html?host=127.0.0.1&view=builder&builderTab=flows`);
+    await wait(page, 2000);
+    await page.addStyleTag({content: "#fake-record { display: none !important; }"});
+    await page.locator(".afl-sample", {hasText: "Send an Email"}).click();
+    await page.locator("button", {hasText: "Draft with AI"}).click();
+    await wait(page, 5000);
+    await page.locator("button", {hasText: /^Create Flow$/}).click();
+    await wait(page, 6000);
+    await page.locator(".afl-canvas [data-node]").first().click();
+    await wait(page, 500);
+    await show(page, ".afl-flow", 10);
+  },
   "records-show-all": async (page) => {
     // The panel on an Account record page: Show All Data.
     await page.goto(`${PANEL}&openRecObj=Account&openRecId=001dN0000000000000`);

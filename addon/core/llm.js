@@ -112,8 +112,8 @@ export async function askAi({system, user, messages, onChunk, signal, provider: 
 // Like askAi but returns a parsed JSON object. When the reply is not valid
 // JSON (or validate(obj) returns an error string), asks once more with the
 // problem spelled out before giving up.
-export async function askAiJson({system, user, validate, signal, provider, feature} = {}) {
-  const first = await askAi({system, user, signal, provider, feature});
+export async function askAiJson({system, user, validate, signal, provider, feature, fresh = false} = {}) {
+  const first = await askAi({system, user, signal, provider, feature, fresh});
   let parsed = parseJSONFromText(first);
   let problem = parsed ? (validate ? validate(parsed) : null) : "The reply was not valid JSON.";
   if (!problem) return parsed;

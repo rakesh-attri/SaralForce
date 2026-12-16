@@ -219,7 +219,9 @@ export function flowSteps(meta) {
   const s = m.start || {};
   const startTarget = (s.connector && s.connector.targetReference) || m.startElementReference || null;
   const startDetails = [];
-  if (s.object) startDetails.push(`When a ${s.object} record is ${RECORD_WHEN[s.recordTriggerType] || "changed"}`);
+  const an = w => (/^[AEIOU]/i.test(w) ? "an " : "a ") + w;
+  // A scheduled flow on an object runs for each matching record; it isn't triggered by a change.
+  if (s.object) startDetails.push(s.triggerType === "Scheduled" ? `For each ${s.object} record that matches` : `When ${an(s.object)} record is ${RECORD_WHEN[s.recordTriggerType] || "changed"}`);
   if (s.triggerType) startDetails.push(TRIGGER_WHEN[s.triggerType] || s.triggerType);
   const filters = asList(s.filters).map(conditionText);
   if (filters.length) startDetails.push(`Only if ${filters.join(` ${s.filterLogic || "AND"} `)}`);

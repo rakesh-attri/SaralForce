@@ -19,6 +19,7 @@ import {ORG2_SESSION as OMNI_ORG2} from "./mock-release.js";
 import {addOrgGuideMock, orgGuideLlm, addOrgGuideDescribes, addOrgGuideApps, addOrgGuidePeople, askOrgLlm} from "./mock-org-guide.js";
 import {mockGithub, githubState, resetGithub} from "./mock-github.js";
 import {analyticsRest, analyticsSoap, analyticsLlm, analyticsState, resetAnalytics} from "./mock-analytics.js";
+import {addFlowDescribes, flowsRest, flowsLlm} from "./mock-flows.js";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const addonDir = path.join(root, "addon");
@@ -178,6 +179,7 @@ addOrgGuideApps(tables);
 addOrgGuidePeople(tables);
 addSandboxChecklistMock(tables);
 addOrgGuideDescribes(describes, field);
+addFlowDescribes(describes, field);
 
 // Bundle files need ids so edits PATCH them in place.
 let lastMemberBody = "";
@@ -395,6 +397,7 @@ function api(req, res, url) {
   if (/\/tooling\/runTestsAsynchronous\/?$/.test(p) && req.method === "POST") return json(res, 200, TEST_JOB);
   if (p.startsWith("/services/Soap/s/") && req.method === "POST") return mockExecuteAnonymous(req, res);
   // AI Builder: Reports & Dashboards REST, Folders REST (before the other mocks).
+  if (flowsRest(req, res, url, json)) return undefined;
   if (analyticsRest(req, res, url, json)) return undefined;
   if (omniRest(req, res, url, json, {org2Session: OMNI_ORG2})) return undefined;
   if (sandboxRest(req, res, url, json, {soqlResult})) return undefined;
@@ -671,7 +674,7 @@ function mockLlm(req, res) {
     const system = String(((body.messages || [])[0] || {}).content || "");
     const msgs = body.messages || [];
     const user = String((msgs[msgs.length - 1] || {}).content || "");
-    const aibReply = analyticsLlm(system, user);
+    const aibReply = flowsLlm(system, user) ?? analyticsLlm(system, user);
     const guideReply = aibReply != null ? aibReply : askOrgLlm(system, user) != null ? askOrgLlm(system, user) : orgGuideLlm(system, user);
     const content = guideReply != null ? guideReply : /anonymous Apex; fix THAT error/.test(system)
       ? (() => {

@@ -89,6 +89,23 @@ A tab next to the Object Builder (**Builder** → **✨ AI Builder**). Describe 
 | Nothing matched | It says which parts it can't build yet and offers example requests to try with one click. |
 | Create | Only after you confirm; all or nothing (a step that fails removes what it already made); then **Open ↗**, **Undo** (while the panel is open) and **Build something related**. Recent builds are listed on the start screen. |
 
+### ⚡ AI Flows ✨
+
+A Builder tab (**Builder** → **⚡ AI Flows**) that turns plain English into a real Salesforce Flow.
+
+| Step | Details |
+|---|---|
+| Describe | Instructions or a sample card (Salesforce's four plus before-save defaults and stop bad data). The AI Builder hands flow requests here. |
+| Plan | Title, when it runs, each step, notes (fault handling, limits); up to three questions with quick answers; **Create Flow** or **Edit Plan** (type a change). |
+| Build | The AI writes a compact spec; SaralForce compiles it into Flow metadata (connectors, text templates for merge fields, formulas, Auto-Layout). Grounded on the objects' fields and picklist values; no record data. |
+| See | A diagram drawn from that metadata (simple or technical view, zoom, fit); click a step for its settings; **Steps** in plain words; **Metadata** shows the Flow XML. |
+| Check | Fields, picklist values, required fields on create, references ($Record, $Record__Prior, steps, variables, formulas), before-save rules, unreachable steps, record changes inside loops. **Fix it** fixes clear problems directly, otherwise with the AI. **Validate in Salesforce**: a validate-only Metadata API deploy (sandboxes skip Apex tests). |
+| Chat | **✨ Chat about this flow** in two modes: **Plan first** (the reply lists the changes, then **Apply** or **Discard**) and **Do it** (applied at once, with the list of what changed). Questions such as "why can't I save?" get an answer. Problems that block saving are listed above the chat with **Fix it**. |
+| Salesforce's own Flow AI | **Open Salesforce's Flow AI ↗** copies the instructions and opens a new flow in Flow Builder, where "Build flows with AI" runs (it needs the Headless 360 MCP Server activated in Setup and uses Flex Credits). |
+| Save | Tooling API, as a Draft (inactive); a flow with the same API name gets a new version. Then **Open in Salesforce** (Flow Builder, that version), **Activate** (typed confirm), **Undo** (deletes the version), or change it and save another version. |
+
+Kept per org for a day, like the AI Builder. Phase 2: editing existing flows and screen flows; an optional Salesforce Headless 360 MCP engine later (it needs an External Client App and OAuth in each org).
+
 ## 3. Records
 
 Open the record (or list) you are looking at in Salesforce, inside the panel.

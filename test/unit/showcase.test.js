@@ -19,7 +19,7 @@ test("every feature is complete and points at something that exists", () => {
     assert.equal(f.steps.length, 3, `${f.id}: three steps`);
     assert.ok(CHAPTERS.some(c => c.id === f.chapter), `${f.id}: chapter ${f.chapter}`);
     assert.ok(f.personas.length && f.personas.every(p => personas.has(p) && p !== "all"), `${f.id}: personas`);
-    assert.ok(TAB_LABELS[f.tab] || f.tab === "builder" || f.tab === "settings", `${f.id}: tab ${f.tab}`);
+    assert.ok(TAB_LABELS[f.tab] || f.tab === "builder" || f.tab === "flows" || f.tab === "settings", `${f.id}: tab ${f.tab}`);
     assert.ok(shotsScript.includes(`"${f.shot}": async`), `${f.id}: no shot named ${f.shot} in readme-screenshots.js`);
   }
 });

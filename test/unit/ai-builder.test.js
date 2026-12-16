@@ -88,9 +88,9 @@ test("routeByKeywords: report + dashboard in build order; folder wins over repor
 });
 
 test("parseRoute: unknown kinds dropped, keyword fallback, at most 5 steps", () => {
-  const r = parseRoute({understood: "A **report**", steps: [{kind: "report", goal: "closed opps"}, {kind: "flow", goal: "x"}], unclear: ["a flow"]}, "req");
+  const r = parseRoute({understood: "A **report**", steps: [{kind: "report", goal: "closed opps"}, {kind: "chatbot", goal: "x"}], unclear: ["a chatbot"]}, "req");
   assert.deepEqual(r.steps, [{kind: "report", goal: "closed opps"}]);
-  assert.deepEqual(r.unclear, ["a flow"]);
+  assert.deepEqual(r.unclear, ["a chatbot"]);
   const fb = parseRoute({steps: [{kind: "nope"}]}, "a list view of open cases");
   assert.deepEqual(fb.steps.map(s => s.kind), ["listView"]);
   const many = parseRoute({steps: Array.from({length: 8}, () => ({kind: "report"}))}, "r");

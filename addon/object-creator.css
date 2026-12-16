@@ -14752,3 +14752,74 @@ html[data-theme="dark"] .aib-start > .aib-title, html[data-theme="dark"] .aib-st
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
 }
 .aib-canbuild { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+
+/* ── ⚡ AI Flows ─────────────────────────────────────────────────────── */
+.afl.aib { max-width: 1180px; }
+.afl-tips { margin: 0 0 4px; padding-left: 20px; columns: 2; color: var(--cf-text-2, #475467); font-size: 13px; }
+.afl-samples { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; padding: 12px; border-radius: 10px;
+  background: rgba(120, 130, 150, .08); }
+.afl-sample { text-align: left; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 8px; cursor: pointer; font: inherit;
+  border: 1px solid var(--cf-border, #dce5f2); background: var(--cf-card, #fff); color: inherit; }
+.afl-sample b { font-size: 13px; }
+.afl-sample span { font-size: 12.5px; color: var(--cf-text-2, #475467); line-height: 1.4; }
+.afl-sample:hover { border-color: #8fb4ee; }
+.afl-sample.on { border-color: #1b6fd8; box-shadow: 0 0 0 1px #1b6fd8; }
+.afl-label { font-weight: 700; font-size: 13px; margin-top: 4px; }
+.afl-card { border: 1px solid var(--cf-border, #dce5f2); border-radius: 12px; background: var(--cf-card, #fff); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.afl-card-h { font-weight: 800; display: flex; align-items: center; gap: 8px; }
+.afl-bot { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: #e9f1fe; }
+.afl-plan p { margin: 0; }
+.afl-plan-steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 3px; }
+.afl-plan-notes { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--cf-text-2, #475467); }
+.afl-questions { display: flex; flex-direction: column; gap: 8px; border-top: 1px dashed var(--cf-border, #dce5f2); padding-top: 8px; }
+.afl-flow { display: flex; flex-direction: column; gap: 10px; }
+.afl-flow-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.afl-title { font-size: 17px; font-weight: 800; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.afl-pill { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #eef2f7; color: #475467; }
+.afl-toggle { font-size: 12.5px; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.afl-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(260px, 1fr); gap: 12px; align-items: start; }
+@media (max-width: 900px) { .afl-grid { grid-template-columns: 1fr; } }
+.afl-canvas { border: 1px solid var(--cf-border, #dce5f2); border-radius: 12px; background: var(--cf-card, #fff); padding: 6px; min-width: 0; }
+.afl-side { border: 1px solid var(--cf-border, #dce5f2); border-radius: 12px; background: var(--cf-card, #fff); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.afl-tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--cf-border, #dce5f2); padding-bottom: 6px; }
+.afl-tab { border: 0; background: none; padding: 4px 8px; border-radius: 6px; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; color: var(--cf-text-2, #475467); }
+.afl-tab.on { background: #e9f1fe; color: #1b5bbd; }
+.afl-tab.bad { color: #b42318; }
+.afl-step-t { font-weight: 800; }
+.afl-kv { margin: 0; padding-left: 18px; font-size: 12.5px; display: flex; flex-direction: column; gap: 2px; }
+.afl-story { margin: 0; padding-left: 20px; font-size: 12.5px; display: flex; flex-direction: column; gap: 4px; }
+.afl-problems { list-style: none; padding: 8px 10px; margin: 0; }
+.afl-xml { max-height: 360px; overflow: auto; font: 11.5px/1.45 var(--font-code, ui-monospace, Consolas, monospace); background: rgba(120, 130, 150, .08);
+  border-radius: 8px; padding: 8px; margin: 6px 0 0; white-space: pre; }
+.afl-actions { align-items: center; }
+.afl-ok { color: #067647; font-weight: 700; font-size: 12.5px; }
+.afl-result { margin-top: 2px; }
+html.dark .afl-sample, html.dark .afl-card, html.dark .afl-canvas, html.dark .afl-side,
+[data-theme="dark"] .afl-sample, [data-theme="dark"] .afl-card, [data-theme="dark"] .afl-canvas, [data-theme="dark"] .afl-side {
+  background: #1b2130; border-color: #343c50; color: #e8ebf2; }
+html.dark .afl-sample span, html.dark .afl-plan-notes, html.dark .afl-tips, [data-theme="dark"] .afl-sample span, [data-theme="dark"] .afl-plan-notes, [data-theme="dark"] .afl-tips { color: #b8c1d4; }
+html.dark .afl-tab.on, [data-theme="dark"] .afl-tab.on { background: #23324d; color: #9cc3ff; }
+html.dark .afl-pill, [data-theme="dark"] .afl-pill { background: #2a3142; color: #c8d0e0; }
+html.dark .afl-bot, [data-theme="dark"] .afl-bot { background: #23324d; }
+.afl-dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 10px; margin: 4px 0; font-size: 12.5px; }
+.afl-dl dt { font-weight: 700; color: var(--cf-text-2, #475467); }
+.afl-dl dd { margin: 0; word-break: break-word; }
+html.dark .afl-dl dt, [data-theme="dark"] .afl-dl dt { color: #b8c1d4; }
+/* AI Flows: blocking problems, chat (Plan / Do), Salesforce's own Flow AI */
+.afl-blockers ul { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-direction: column; gap: 4px; }
+.afl-chat { border: 1px solid var(--cf-border, #dce5f2); border-radius: 12px; background: var(--cf-card, #fff); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.afl-chat-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.afl-modes { display: inline-flex; border: 1px solid var(--cf-border, #dce5f2); border-radius: 999px; overflow: hidden; }
+.afl-mode { border: 0; background: none; padding: 3px 11px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; color: var(--cf-text-2, #475467); }
+.afl-mode.on { background: #1b6fd8; color: #fff; }
+.afl-chat-list { display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow-y: auto; }
+.afl-msg { padding: 7px 10px; border-radius: 10px; font-size: 13px; max-width: 92%; }
+.afl-msg-user { align-self: flex-end; background: #1b6fd8; color: #fff; }
+.afl-msg-ai { align-self: flex-start; background: rgba(120, 130, 150, .1); }
+.afl-changes { margin: 4px 0 2px; padding-left: 18px; font-size: 12.5px; }
+.afl-msg-s { font-size: 12px; font-weight: 700; color: var(--cf-text-2, #475467); margin-top: 4px; }
+.afl-msg-s.ok { color: #067647; }
+.afl-sf-ai { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border-radius: 8px; background: rgba(27, 111, 216, .06); }
+html.dark .afl-chat, [data-theme="dark"] .afl-chat { background: #1b2130; border-color: #343c50; color: #e8ebf2; }
+html.dark .afl-msg-ai, [data-theme="dark"] .afl-msg-ai { background: #262d3e; }
+html.dark .afl-msg-s.ok, [data-theme="dark"] .afl-msg-s.ok { color: #6ce9a6; }
