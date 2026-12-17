@@ -334,13 +334,70 @@
   }
 
   // ─── Org Logins (Salesforce login pages only) ──────────────────────
-  // The standard login form, on login.salesforce.com, test.salesforce.com
-  // or a My Domain login page.
-  function isLoginPage() {
-    if (window.top !== window) return false;
-    const form = document.getElementById("login_form");
-    return !!(form && document.getElementById("username") && document.getElementById("password"));
+  // login.salesforce.com, test.salesforce.com or any My Domain (including
+  // .sandbox., .develop., .scratch. …). Keep in sync with LOGIN_HOST in
+  // core/org-vault.js (a content script cannot import it).
+  const LOGIN_HOST_RE = /^(login|test)\.salesforce\.com$|^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.my\.(salesforce\.com|salesforce\.mil|sfcrmproducts\.cn)$/;
+
+  function onLoginHost() {
+    return LOGIN_HOST_RE.test(location.hostname.toLowerCase());
   }
+
+  // The login page is served at "/" (or a …login… path); a signed-in Classic
+  // page on the same My Domain host never is.
+  function onLoginPath() {
+    return location.pathname === "/" || /login/i.test(location.pathname);
+  }
+
+  function isVisible(el) {
+    const r = el.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0)) return false;
+    const cs = getComputedStyle(el);
+    return cs.visibility !== "hidden" && cs.display !== "none";
+  }
+
+  function buttonLabel(b) {
+    return (b.textContent || b.value || b.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+  }
+
+  // The login fields of both the classic form (#username, #password, #Login)
+  // and the newer two-step page that Salesforce renders with components
+  // (fields inside shadow roots, username first and password on a second step).
+  function findLoginFields() {
+    if (!document.body) return {};
+    const els = deepElements(document.body);
+    const inputs = els.filter(el => el.tagName === "INPUT" && !el.disabled && !el.readOnly && isVisible(el));
+    const password = inputs.find(el => el.type === "password") || null;
+    const username = inputs.find(el => !/^(password|hidden|checkbox|radio|submit|button)$/i.test(el.type) &&
+      (/username/i.test(el.autocomplete || "") || el.type === "email" ||
+       /user|email|login|identifier/i.test((el.name || "") + " " + (el.id || "")))) || null;
+    const buttons = els.filter(el => (el.tagName === "BUTTON" || (el.tagName === "INPUT" && /^(submit|button)$/i.test(el.type))) &&
+      !el.disabled && isVisible(el));
+    const classic = document.getElementById("Login");
+    const submit = (classic && isVisible(classic) ? classic : null) ||
+      buttons.find(b => /^(log ?in|login|next|continue|sign in|log in to [a-z ]+)$/i.test(buttonLabel(b))) ||
+      buttons.find(b => b.type === "submit" && !/forgot|cancel|back|sso|custom domain/i.test(buttonLabel(b))) || null;
+    const otherUser = buttons.find(b => /different user ?name|another (account|user)|use a different|log in with a different/i.test(buttonLabel(b))) || null;
+    return {username, password, submit, otherUser};
+  }
+
+  function isLoginPage() {
+    if (window.top !== window || !onLoginHost() || !onLoginPath()) return false;
+    const f = findLoginFields();
+    return !!(f.username || f.password);
+  }
+
+  // Set a value the way typing does, so the page's own scripts see it.
+  function setFieldValue(el, value) {
+    el.focus();
+    const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+    if (desc && desc.set) desc.set.call(el, value); else el.value = value;
+    el.dispatchEvent(new Event("input", {bubbles: true, composed: true}));
+    el.dispatchEvent(new Event("change", {bubbles: true, composed: true}));
+    el.dispatchEvent(new FocusEvent("blur", {composed: true}));
+  }
+
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   let orgLoginsEl = null;
 
@@ -376,26 +433,208 @@
     orgLoginsEl = wrap;
   }
 
-  // A saved login started from the panel: the worker hands the credentials
-  // over once, only to this tab's top frame on the org's own login host.
+  // A saved login started from the popup or panel: the worker hands the
+  // credentials only to this tab's top frame on the org's own login host.
+  // Works for the one-step form and the two-step (username, then password)
+  // page; the worker forgets them once the password has been submitted.
   function fillPendingLogin() {
-    if (!isLoginPage()) return;
+    if (window.top !== window || !onLoginHost()) return;
     sendToExtension({message: "orgLoginPending"}, (creds) => {
       if (!creds || !creds.username || !creds.password) return;
-      const user = document.getElementById("username");
-      const pw = document.getElementById("password");
-      const setVal = (el, v) => {
-        el.value = v;
-        el.dispatchEvent(new Event("input", {bubbles: true}));
-        el.dispatchEvent(new Event("change", {bubbles: true}));
-      };
       autoFilledLogin = true; // our own login: no "Save this login?" for it
-      setVal(user, creds.username);
-      setVal(pw, creds.password);
-      const btn = document.getElementById("Login");
-      if (btn) btn.click();
-      else document.getElementById("login_form").requestSubmit();
+      showLoginLoader(creds.orgName, creds.host || location.hostname);
+      runAutoLogin(creds);
     });
+  }
+
+  let loginCancelled = false;
+
+  function loginErrorShown() {
+    return deepElements(document.body).some(el =>
+      (el.id === "error" || (el.classList && (el.classList.contains("loginError") || el.classList.contains("error-message")))) &&
+      isVisible(el) && (el.textContent || "").trim().length > 0);
+  }
+
+  async function runAutoLogin(creds) {
+    const deadline = Date.now() + 20000;
+    let usernameSent = false;
+    let pickerClicked = false;
+    while (Date.now() < deadline && !loginCancelled) {
+      if (loginErrorShown()) {
+        sendToExtension({message: "orgLoginPendingDone"});
+        loaderFailed("Salesforce didn't accept the login. Check the message on the page.");
+        return;
+      }
+      const f = findLoginFields();
+      if (f.password) {
+        setLoaderStep("Entering password…");
+        if (f.username && f.username.value !== creds.username) setFieldValue(f.username, creds.username);
+        setFieldValue(f.password, creds.password);
+        await sleep(200);
+        if (loginCancelled) return;
+        const g = findLoginFields();
+        sendToExtension({message: "orgLoginPendingDone"});
+        setLoaderStep("Opening your org…");
+        if (g.submit) g.submit.click();
+        else {
+          const form = f.password.form || document.getElementById("login_form");
+          if (form) form.requestSubmit();
+        }
+        // The page normally leaves now. Still here after a while: say so.
+        const waitUntil = Date.now() + 15000;
+        while (Date.now() < waitUntil && !loginCancelled) {
+          await sleep(500);
+          if (loginErrorShown()) break;
+        }
+        if (!loginCancelled) loaderFailed("Couldn't finish logging in. Check the page.");
+        return;
+      }
+      if (f.username && !usernameSent) {
+        setLoaderStep("Entering username…");
+        setFieldValue(f.username, creds.username);
+        await sleep(200);
+        if (loginCancelled) return;
+        const g = findLoginFields();
+        if (g.submit) g.submit.click();
+        usernameSent = true;
+        setLoaderStep("Waiting for the password page…");
+      } else if (!f.username && f.otherUser && !pickerClicked) {
+        // "Remembered users" list: switch to typing a username.
+        f.otherUser.click();
+        pickerClicked = true;
+      }
+      await sleep(300);
+    }
+    if (!loginCancelled) {
+      sendToExtension({message: "orgLoginPendingDone"});
+      loaderFailed("Couldn't finish logging in. Check the page.");
+    }
+  }
+
+  // ─── "Signing you in…" card ────────────────────────────────────────
+  // Centered over the login page while SaralForce logs in. Built in a closed
+  // shadow root so neither the page nor its styles can reach it. To use a
+  // different mascot, change LOADER_MASCOT (and its manifest entry).
+  const LOADER_MASCOT = "mascot-mini.webp";
+  let loaderHost = null;
+  let loaderRoot = null;
+
+  const LOADER_CSS = `
+    :host { all: initial; }
+    .bk { position: fixed; inset: 0; z-index: 2147483647; display: flex; align-items: center; justify-content: center;
+      background: rgba(11,15,25,.45); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+      font-family: "Salesforce Sans", system-ui, -apple-system, "Segoe UI", Arial, sans-serif; animation: fade .2s ease-out; }
+    .card { position: relative; width: min(440px, calc(100vw - 32px)); box-sizing: border-box; padding: 34px 34px 26px;
+      background: #fff; color: #16203a; border-radius: 18px; overflow: hidden; text-align: center;
+      box-shadow: 0 24px 60px rgba(0,0,0,.35), 0 0 0 1px rgba(255,255,255,.4); }
+    .card::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 5px;
+      background: linear-gradient(90deg, #ffd36e, #ff9a1f 55%, #f05a0e); }
+    .medal { position: relative; width: 150px; height: 150px; margin: 0 auto 14px; }
+    .ring1, .ring2 { position: absolute; border-radius: 50%; }
+    .ring1 { inset: 12px; border: 2px solid rgba(255,154,31,.55); }
+    .ring2 { inset: 22px; border: 1px solid rgba(255,154,31,.25); background: radial-gradient(circle, #fff7ea 0%, #fff 70%); }
+    .img { position: absolute; inset: 33px; width: 84px; height: 84px; border-radius: 50%; object-fit: cover;
+      background: #eef2fb; box-shadow: 0 4px 14px rgba(3,45,96,.18); }
+    .stars { position: absolute; inset: 0; animation: spin 2.4s linear infinite; }
+    .star { position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px; }
+    .star i { display: block; font-style: normal; font-size: 19px; line-height: 20px; text-align: center;
+      background: linear-gradient(135deg, #ffd36e, #ff9a1f); -webkit-background-clip: text; background-clip: text; color: transparent;
+      filter: drop-shadow(0 0 4px rgba(255,150,20,.9)); animation: twinkle 1.2s ease-in-out infinite; }
+    .brand { font-size: 12px; letter-spacing: .32em; font-weight: 700; color: #0b5cab; margin-bottom: 6px; }
+    .brand b { color: #f05a0e; }
+    h1 { margin: 0; font-size: 26px; line-height: 1.2; font-weight: 700; color: #111a33; }
+    .to { margin-top: 4px; font-size: 14px; color: #4b5670; min-height: 18px; }
+    .pill { display: inline-block; margin-top: 14px; padding: 6px 16px; border-radius: 999px; background: #eef5fd;
+      color: #0b4a8f; font: 13px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; max-width: 100%; overflow: hidden;
+      text-overflow: ellipsis; white-space: nowrap; box-sizing: border-box; }
+    .step { margin-top: 12px; font-size: 12.5px; color: #5c6478; min-height: 17px; }
+    .bar { position: relative; height: 4px; margin: 16px 8px 0; border-radius: 4px; background: #e6edf5; overflow: hidden; }
+    .bar::after { content: ""; position: absolute; top: 0; bottom: 0; width: 35%; border-radius: 4px;
+      background: linear-gradient(90deg, transparent, #ff9a1f, transparent); animation: slide 1.4s ease-in-out infinite; }
+    .act { margin-top: 14px; }
+    button { all: unset; cursor: pointer; font-size: 12.5px; color: #0b5cab; padding: 4px 8px; border-radius: 6px; }
+    button:hover, button:focus-visible { background: #eef5fd; }
+    .failed h1 { font-size: 20px; }
+    .failed .bar, .failed .stars { display: none; }
+    .failed .step { color: #b3261e; font-weight: 600; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes twinkle { 0%, 100% { opacity: .5; transform: scale(.75); } 50% { opacity: 1; transform: scale(1.15); } }
+    @keyframes slide { 0% { left: -35%; } 100% { left: 100%; } }
+    @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+    @media (prefers-color-scheme: dark) {
+      .card { background: #121a2e; color: #e8ebf3; box-shadow: 0 24px 60px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.08); }
+      h1 { color: #f3f5fa; } .to, .step { color: #a3acc2; } .brand { color: #5aa7ff; }
+      .ring2 { background: radial-gradient(circle, #1d2640 0%, #121a2e 70%); }
+      .pill { background: #1b2742; color: #9cc8ff; } .bar { background: #222d47; }
+      button { color: #5aa7ff; } button:hover, button:focus-visible { background: #1b2742; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .stars { animation: none; } .bar::after { animation: none; left: 32%; }
+      .star i { animation-duration: 2.4s; }
+    }
+  `;
+
+  function showLoginLoader(orgName, host) {
+    if (loaderHost || !document.body) return;
+    loaderHost = document.createElement("div");
+    loaderHost.id = "sfoc-login-loader";
+    loaderRoot = loaderHost.attachShadow({mode: "closed"});
+    const style = document.createElement("style");
+    style.textContent = LOADER_CSS;
+    const bk = document.createElement("div");
+    bk.className = "bk";
+    bk.setAttribute("role", "dialog");
+    bk.setAttribute("aria-live", "polite");
+    bk.setAttribute("aria-label", "SaralForce is signing you in");
+    const stars = Array.from({length: 8}, (_, i) =>
+      `<span class="star" style="transform: rotate(${i * 45}deg) translateY(-66px)"><i style="animation-delay:${(i * 0.15).toFixed(2)}s">✦</i></span>`).join("");
+    bk.innerHTML = `
+      <div class="card">
+        <div class="medal">
+          <div class="ring1"></div><div class="ring2"></div>
+          <img class="img" alt="">
+          <div class="stars">${stars}</div>
+        </div>
+        <div class="brand">SARAL<b>FORCE</b></div>
+        <h1>Signing you in…</h1>
+        <div class="to"></div>
+        <div class="pill"></div>
+        <div class="step">Getting ready…</div>
+        <div class="bar"></div>
+        <div class="act"><button type="button">Cancel</button></div>
+      </div>`;
+    bk.querySelector(".img").src = chrome.runtime.getURL(LOADER_MASCOT);
+    // Org name and host are text, never markup.
+    bk.querySelector(".to").textContent = orgName ? `to ${orgName}` : "";
+    bk.querySelector(".pill").textContent = host || "";
+    bk.querySelector("button").addEventListener("click", () => {
+      if (!bk.querySelector(".card").classList.contains("failed")) {
+        loginCancelled = true;
+        sendToExtension({message: "orgLoginPendingDone"});
+      }
+      removeLoader();
+    });
+    loaderRoot.append(style, bk);
+    document.documentElement.appendChild(loaderHost);
+  }
+
+  function setLoaderStep(text) {
+    const el = loaderRoot && loaderRoot.querySelector(".step");
+    if (el) el.textContent = text;
+  }
+
+  function loaderFailed(text) {
+    if (!loaderRoot) return;
+    loaderRoot.querySelector(".card").classList.add("failed");
+    loaderRoot.querySelector("h1").textContent = "Couldn't finish";
+    setLoaderStep(text);
+    loaderRoot.querySelector("button").textContent = "Close";
+  }
+
+  function removeLoader() {
+    if (loaderHost) loaderHost.remove();
+    loaderHost = null;
+    loaderRoot = null;
   }
 
   window.addEventListener("message", (event) => {
@@ -416,23 +655,28 @@
   let autoFilledLogin = false;
 
   function watchLoginForm() {
-    if (!isLoginPage()) return;
-    const capture = (e) => {
-      if (autoFilledLogin || !e.isTrusted) return;
-      const username = (document.getElementById("username").value || "").trim();
-      const password = document.getElementById("password").value || "";
-      if (!username || !password) return;
-      sendToExtension({message: "orgLoginCaptured", username, password});
+    if (window.top !== window || !onLoginHost()) return;
+    const onAttempt = (e) => {
+      if (autoFilledLogin || !e.isTrusted || !onLoginPath()) return;
+      if (e.type === "keydown" && e.key !== "Enter") return;
+      const f = findLoginFields();
+      if (e.type === "click" && !(f.submit && e.composedPath().includes(f.submit))) return;
+      const username = f.username ? (f.username.value || "").trim() : "";
+      const password = f.password ? f.password.value || "" : "";
+      // Two-step page: the username goes first, the password on the next step.
+      if (password) sendToExtension({message: "orgLoginCaptured", username, password});
+      else if (username) sendToExtension({message: "orgLoginUsername", username});
     };
-    document.getElementById("login_form").addEventListener("submit", capture, true);
-    // Also on the button itself, in case the page submits the form from script.
-    const btn = document.getElementById("Login");
-    if (btn) btn.addEventListener("click", capture, true);
+    document.addEventListener("click", onAttempt, true);
+    document.addEventListener("keydown", onAttempt, true);
+    document.addEventListener("submit", onAttempt, true);
   }
 
   function checkSaveOffer() {
     if (window.top !== window) return;
-    sendToExtension({message: "orgCaptureCheck", loginForm: isLoginPage()}, (res) => {
+    // Back on a login page means the login did not go through (the fields
+    // may not be drawn yet, so the address decides).
+    sendToExtension({message: "orgCaptureCheck", loginForm: onLoginHost() && onLoginPath()}, (res) => {
       if (res && res.show) showSavePrompt();
     });
   }

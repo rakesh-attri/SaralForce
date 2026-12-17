@@ -7,7 +7,7 @@
 // Usernames stay readable so the list shows while locked; only passwords are encrypted.
 
 export const VAULT_KEY = "sfoc_org_logins";
-export const MAX_ORGS = 5;
+export const MAX_ORGS = 10;
 export const MIN_PIN = 4;
 export const PBKDF2_ITERATIONS = 600000;
 export const ENVIRONMENTS = {
@@ -18,7 +18,8 @@ export const ENV_LABELS = {production: "Production", sandbox: "Sandbox", custom:
 const CHECK_TEXT = "saralforce-org-vault";
 
 // Hosts a saved login may point at: the two generic login hosts, or a My Domain.
-const LOGIN_HOST = /^(login|test)\.salesforce\.com$|^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:--[a-z0-9]+)*(?:\.sandbox)?\.my\.(salesforce\.com|salesforce\.mil|sfcrmproducts\.cn)$/;
+// Any My Domain, including .sandbox., .develop., .scratch., .demo., .patch. and similar.
+const LOGIN_HOST = /^(login|test)\.salesforce\.com$|^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.my\.(salesforce\.com|salesforce\.mil|sfcrmproducts\.cn)$/;
 
 export function isLoginHost(host) {
   return LOGIN_HOST.test(String(host || "").toLowerCase());
@@ -44,6 +45,17 @@ export function loginUrlOf(org) {
     return r.url || null;
   }
   return ENVIRONMENTS[org.env] || null;
+}
+
+// Where a one-click login starts: the "Log In with Username" form. Salesforce's
+// default page now asks for an email; ?login=1 is the page's own switch to
+// the username form (never ?un=, which makes the page attempt a login).
+export function loginStartUrl(org) {
+  const url = loginUrlOf(org);
+  if (!url) return null;
+  const u = new URL(url);
+  u.searchParams.set("login", "1");
+  return u.href;
 }
 
 export function loginHostOf(org) {
@@ -157,6 +169,16 @@ export async function unlockVault(vault, pin) {
 }
 
 // The org list without password blobs, for the UI.
+// A stored vault this code can read. Anything else is kept untouched (never
+// treated as "not set up"), so a bad read can't lead to a new PIN set-up
+// overwriting saved logins.
+export function isVaultShape(v) {
+  const blob = b => !!b && typeof b.iv === "string" && typeof b.ct === "string";
+  return !!v && typeof v === "object" && v.v === 1 && typeof v.salt === "string" && blob(v.check) &&
+    Array.isArray(v.orgs) && v.orgs.every(o => o && typeof o.id === "string" && typeof o.name === "string" &&
+      typeof o.username === "string" && blob(o.pw));
+}
+
 export function publicOrgs(vault) {
   return ((vault && vault.orgs) || []).map(o => ({
     id: o.id, name: o.name, env: o.env, customUrl: o.customUrl || "", username: o.username,

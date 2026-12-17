@@ -4,8 +4,9 @@
 import {sameOrgDomain, myDomainLabel} from "./core/sf-host.js";
 import {
   VAULT_KEY, PENDING_TTL_MS, createVault, unlockVault, saveOrg, deleteOrg, publicOrgs, exportKey, importKey,
-  decrypt, loginUrlOf, loginHostOf, pendingMatches, pinError,
+  decrypt, loginHostOf, pendingMatches, pinError,
   CAPTURE_TTL_MS, ENV_LABELS, envFromLoginHost, suggestOrgName, captureOffer, backfillFingerprints, neverKey,
+  loginStartUrl, isVaultShape,
 } from "./core/org-vault.js";
 
 // Id of the reusable Inspector tab. The worker sleeps between events, so it is
@@ -102,9 +103,22 @@ const storageGet = (area, key) => new Promise(resolve => area.get(key, items => 
 const storageSet = (area, obj) => new Promise(resolve => area.set(obj, () => { void chrome.runtime.lastError; resolve(); }));
 const storageRemove = (area, key) => new Promise(resolve => area.remove(key, () => { void chrome.runtime.lastError; resolve(); }));
 
+// Saved logins live in storage.local, which the browser keeps across
+// SaralForce updates (only the unlock key in storage.session resets, so the
+// vault comes back locked, never lost). A value this code cannot read is left
+// untouched and reported; only an explicit Reset ever removes it.
 async function loadVault() {
-  return (await storageGet(chrome.storage.local, VAULT_KEY)) || null;
+  const raw = await storageGet(chrome.storage.local, VAULT_KEY);
+  if (raw == null) return null;
+  if (!isVaultShape(raw)) throw new Error("Your saved logins could not be read by this version of SaralForce. They were left untouched; restore a backup or contact support.");
+  return raw;
 }
+
+// Version of SaralForce when the vault was last unlocked: a locked vault
+// with an older one is "locked because SaralForce was updated".
+const UNLOCKED_VERSION_KEY = "sfoc_vault_unlocked_version";
+const currentVersion = () => chrome.runtime.getManifest().version;
+const rememberUnlockedVersion = () => storageSet(chrome.storage.local, {[UNLOCKED_VERSION_KEY]: currentVersion()});
 
 async function sessionKey() {
   if (!sessionStore) return null;
@@ -116,7 +130,9 @@ async function sessionKey() {
 async function vaultStatus() {
   const vault = await loadVault();
   const unlocked = !!vault && !!(await sessionKey());
-  return {ok: true, setUp: !!vault, unlocked, orgs: publicOrgs(vault)};
+  const seen = vault && !unlocked ? await storageGet(chrome.storage.local, UNLOCKED_VERSION_KEY) : null;
+  const afterUpdate = !!seen && seen !== currentVersion();
+  return {ok: true, setUp: !!vault, unlocked, afterUpdate, orgs: publicOrgs(vault)};
 }
 
 async function requireUnlocked() {
@@ -135,6 +151,7 @@ async function unlockWithPin(pin) {
   const key = pinError(pin) ? null : await unlockVault(vault, pin);
   if (!key) throw new Error("Wrong PIN.");
   await storageSet(sessionStore, {[VAULT_SESSION_KEY]: await exportKey(key)});
+  await rememberUnlockedVersion();
   const filled = await backfillFingerprints(vault, key);
   if (filled) {
     vault = filled;
@@ -150,12 +167,28 @@ async function unlockWithPin(pin) {
 const NEVER_KEY = "sfoc_org_logins_never";
 const captureKey = tabId => "sfoc_capture_" + tabId;
 
+const typedUserKey = tabId => "sfoc_typed_user_" + tabId;
+
+async function recordTypedUsername(request, sender) {
+  if (!sessionStore || !sender.tab || sender.frameId !== 0) return;
+  let host;
+  try { host = new URL(sender.url).hostname.toLowerCase(); } catch (e) { return; }
+  const username = String(request.username || "").trim();
+  if (!envFromLoginHost(host) || !username || username.length > 200) return;
+  await storageSet(sessionStore, {[typedUserKey(sender.tab.id)]: {username, host, expires: Date.now() + CAPTURE_TTL_MS}});
+}
+
 async function recordCapture(request, sender) {
   if (!sessionStore || !sender.tab || sender.frameId !== 0) return;
   let host;
   try { host = new URL(sender.url).hostname.toLowerCase(); } catch (e) { return; }
   const where = envFromLoginHost(host);
-  const username = String(request.username || "").trim();
+  // Two-step page: the username was typed on the step before.
+  let username = String(request.username || "").trim();
+  if (!username) {
+    const typed = await storageGet(sessionStore, typedUserKey(sender.tab.id));
+    if (typed && typed.host === host && typed.expires > Date.now()) username = typed.username;
+  }
   const password = String(request.password || "");
   if (!where || !username || !password || username.length > 200 || password.length > 500) return;
   await storageSet(sessionStore, {[captureKey(sender.tab.id)]: {
@@ -265,6 +298,7 @@ async function handleVault(request, sender) {
     const {vault, key} = await createVault(request.pin);
     await storageSet(chrome.storage.local, {[VAULT_KEY]: vault});
     await storageSet(sessionStore, {[VAULT_SESSION_KEY]: await exportKey(key)});
+    await rememberUnlockedVersion();
     return vaultStatus();
   }
   case "orgVaultUnlock":
@@ -289,20 +323,53 @@ async function handleVault(request, sender) {
     await storageRemove(sessionStore, VAULT_SESSION_KEY);
     await storageRemove(sessionStore, PENDING_LOGIN_KEY);
     return vaultStatus();
+  case "orgVaultReveal": {
+    const {vault, key} = await requireUnlocked();
+    const org = (vault.orgs || []).find(o => o.id === request.id);
+    if (!org) throw new Error("That org is no longer saved.");
+    return {ok: true, password: await decrypt(key, org.pw)};
+  }
+  case "orgVaultExport": {
+    const vault = await loadVault();
+    if (!vault) throw new Error("There are no saved logins to back up.");
+    return {ok: true, vault};
+  }
+  case "orgVaultImport": {
+    const incoming = request.vault;
+    if (!isVaultShape(incoming)) throw new Error("That file is not a SaralForce Org Logins backup.");
+    if (pinError(request.pin)) throw new Error("Enter the PIN that was used when this backup was made.");
+    const key = await unlockVault(incoming, request.pin);
+    if (!key) throw new Error("Wrong PIN for this backup.");
+    const filled = (await backfillFingerprints(incoming, key)) || incoming;
+    await storageSet(chrome.storage.local, {[VAULT_KEY]: filled});
+    await storageSet(sessionStore, {[VAULT_SESSION_KEY]: await exportKey(key)});
+    await rememberUnlockedVersion();
+    return vaultStatus();
+  }
+  case "orgNeverList":
+    return {ok: true, never: (await storageGet(chrome.storage.local, NEVER_KEY)) || []};
+  case "orgNeverRemove": {
+    const never = ((await storageGet(chrome.storage.local, NEVER_KEY)) || []).filter(k => k !== request.key);
+    await storageSet(chrome.storage.local, {[NEVER_KEY]: never});
+    return {ok: true, never};
+  }
   case "orgLogin": {
     const {vault, key} = await requireUnlocked();
     const org = (vault.orgs || []).find(o => o.id === request.id);
     if (!org) throw new Error("That org is no longer saved.");
-    const url = loginUrlOf(org);
+    // Start on the "Log In with Username" form (?login=1), not the email one.
+    const url = loginStartUrl(org);
     if (!url) throw new Error("This org's login URL is not valid. Edit it.");
     const password = await decrypt(key, org.pw);
     const openIn = tabId => storageSet(sessionStore, {[PENDING_LOGIN_KEY]: {
-      tabId, orgId: org.id, username: org.username, password, host: loginHostOf(org), expires: Date.now() + PENDING_TTL_MS,
+      tabId, orgId: org.id, orgName: org.name, username: org.username, password, host: loginHostOf(org), expires: Date.now() + PENDING_TTL_MS,
     }});
     org.lastUsed = Date.now();
     await storageSet(chrome.storage.local, {[VAULT_KEY]: vault});
-    // The panel iframe's tab is the login page it sits on.
-    const tabId = sender.tab && sender.tab.id != null ? sender.tab.id : null;
+    // The panel iframe's tab is the login page it sits on; the toolbar popup
+    // has no tab of its own and names the active tab for "this tab".
+    const tabId = typeof request.tabId === "number" ? request.tabId
+      : sender.tab && sender.tab.id != null ? sender.tab.id : null;
     if (request.newTab || tabId == null) {
       const tab = await new Promise(resolve => chrome.tabs.create({url: "about:blank", active: true}, resolve));
       await openIn(tab.id);
@@ -323,12 +390,60 @@ async function takePendingLogin(sender) {
   if (!sessionStore || !sender || !sender.tab) return null;
   const pending = await storageGet(sessionStore, PENDING_LOGIN_KEY);
   if (!pendingMatches(pending, {tabId: sender.tab.id, frameId: sender.frameId, url: sender.url})) return null;
-  await storageRemove(sessionStore, PENDING_LOGIN_KEY);
-  return {username: pending.username, password: pending.password};
+  // The two-step login page may reload between the username and password
+  // steps, so the entry stays until the password is submitted
+  // (orgLoginPendingDone) or it expires — but at most 3 page loads, so a
+  // failing login is never retried in a loop.
+  const takes = (pending.takes || 0) + 1;
+  if (takes >= 3) await storageRemove(sessionStore, PENDING_LOGIN_KEY);
+  else await storageSet(sessionStore, {[PENDING_LOGIN_KEY]: {...pending, takes}});
+  return {username: pending.username, password: pending.password, orgName: pending.orgName || "", host: pending.host};
 }
 
+async function finishPendingLogin(sender) {
+  if (!sessionStore || !sender || !sender.tab) return;
+  const pending = await storageGet(sessionStore, PENDING_LOGIN_KEY);
+  if (pending && pending.tabId === sender.tab.id) await storageRemove(sessionStore, PENDING_LOGIN_KEY);
+}
+
+// ─── Toolbar icon: popup off Salesforce, sidebar on a signed-in org ────
+// A tab on a Salesforce host with a session cookie keeps the icon's click
+// (→ sidebar); everywhere else, login pages included, the icon opens the
+// saved-logins popup.
+const SF_PAGE_HOST = /\.(salesforce|force|cloudforce|visualforce|salesforce-setup|sfcrmapps|sfcrmproducts|salesforce-experience)\.(com|mil|cn)(\.mcas\.ms)?$/;
+
+async function syncActionPopup(tabId, url) {
+  if (tabId == null || !chrome.action || !chrome.action.setPopup) return;
+  let popup = "popup.html";
+  try {
+    const u = new URL(url || "");
+    const host = u.hostname.toLowerCase();
+    if (u.protocol === "https:" && SF_PAGE_HOST.test(host) && host !== "login.salesforce.com" && host !== "test.salesforce.com") {
+      const sid = await getCookie({url: u.origin, name: "sid"});
+      if (sid) popup = "";
+    }
+  } catch (e) { /* not a web page: popup */ }
+  chrome.action.setPopup({tabId, popup}, () => void chrome.runtime.lastError);
+}
+
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  if (info.url || info.status === "complete") syncActionPopup(tabId, tab && tab.url);
+});
+// Tabs already open when the extension starts or is updated.
+function syncAllActionPopups() {
+  chrome.tabs.query({}, tabs => (tabs || []).forEach(t => syncActionPopup(t.id, t.url)));
+}
+chrome.runtime.onStartup.addListener(syncAllActionPopups);
+chrome.runtime.onInstalled.addListener(syncAllActionPopups);
+chrome.tabs.onActivated.addListener(({tabId}) => {
+  chrome.tabs.get(tabId, tab => {
+    if (!chrome.runtime.lastError && tab) syncActionPopup(tabId, tab.url);
+  });
+});
+
 const VAULT_MESSAGES = new Set(["orgVaultStatus", "orgVaultSetup", "orgVaultUnlock", "orgVaultLock", "orgVaultSave",
-  "orgVaultDelete", "orgVaultReset", "orgLogin"]);
+  "orgVaultDelete", "orgVaultReset", "orgLogin", "orgNeverList", "orgNeverRemove", "orgVaultReveal", "orgVaultExport",
+  "orgVaultImport"]);
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request && VAULT_MESSAGES.has(request.message)) {
@@ -341,6 +456,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
   if (request && request.message === "orgLoginPending") {
     takePendingLogin(sender).then(sendResponse, () => sendResponse(null));
+    return true;
+  }
+  if (request && request.message === "orgLoginPendingDone") {
+    finishPendingLogin(sender).then(() => sendResponse({ok: true}), () => sendResponse({ok: false}));
+    return true;
+  }
+  if (request && request.message === "orgLoginUsername") {
+    recordTypedUsername(request, sender).then(() => sendResponse({ok: true}), () => sendResponse({ok: false}));
     return true;
   }
   // From the content script: a login form was submitted / a page loaded.
