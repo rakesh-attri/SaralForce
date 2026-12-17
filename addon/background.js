@@ -2,6 +2,11 @@
 // (https://github.com/tprouvot/Salesforce-Inspector-reloaded)
 // MIT License, Copyright (c) 2023 Thomas Prouvot. See LICENSE.
 import {sameOrgDomain, myDomainLabel} from "./core/sf-host.js";
+import {
+  VAULT_KEY, PENDING_TTL_MS, createVault, unlockVault, saveOrg, deleteOrg, publicOrgs, exportKey, importKey,
+  decrypt, loginUrlOf, loginHostOf, pendingMatches, pinError,
+  CAPTURE_TTL_MS, ENV_LABELS, envFromLoginHost, suggestOrgName, captureOffer, backfillFingerprints, neverKey,
+} from "./core/org-vault.js";
 
 // Id of the reusable Inspector tab. The worker sleeps between events, so it is
 // kept in storage (session where available) rather than in a variable.
@@ -82,7 +87,280 @@ async function listLoggedInOrgs(storeId) {
   return [...byOrg.entries()].map(([orgId, host]) => ({orgId, host}));
 }
 
+// ─── Org Logins ────────────────────────────────────────────────────────
+// The vault (encrypted passwords) is in storage.local. The unlocked AES key
+// and the one-shot pending login live in storage.session: memory only,
+// cleared when the browser closes, and not readable by content scripts.
+const VAULT_SESSION_KEY = "sfoc_vault_key";
+const PENDING_LOGIN_KEY = "sfoc_pending_login";
+const sessionStore = chrome.storage.session;
+
+const storageGet = (area, key) => new Promise(resolve => area.get(key, items => {
+  void chrome.runtime.lastError;
+  resolve(items ? items[key] : undefined);
+}));
+const storageSet = (area, obj) => new Promise(resolve => area.set(obj, () => { void chrome.runtime.lastError; resolve(); }));
+const storageRemove = (area, key) => new Promise(resolve => area.remove(key, () => { void chrome.runtime.lastError; resolve(); }));
+
+async function loadVault() {
+  return (await storageGet(chrome.storage.local, VAULT_KEY)) || null;
+}
+
+async function sessionKey() {
+  if (!sessionStore) return null;
+  const raw = await storageGet(sessionStore, VAULT_SESSION_KEY);
+  if (!raw) return null;
+  try { return await importKey(raw); } catch (e) { return null; }
+}
+
+async function vaultStatus() {
+  const vault = await loadVault();
+  const unlocked = !!vault && !!(await sessionKey());
+  return {ok: true, setUp: !!vault, unlocked, orgs: publicOrgs(vault)};
+}
+
+async function requireUnlocked() {
+  const vault = await loadVault();
+  if (!vault) throw new Error("Set a PIN first.");
+  const key = await sessionKey();
+  if (!key) throw new Error("Locked. Enter your PIN.");
+  return {vault, key};
+}
+
+// → {vault, key}; throws "Wrong PIN.". Also fingerprints orgs saved before
+// the save prompt existed, so it can spot changed passwords while locked.
+async function unlockWithPin(pin) {
+  let vault = await loadVault();
+  if (!vault) throw new Error("Set a PIN first.");
+  const key = pinError(pin) ? null : await unlockVault(vault, pin);
+  if (!key) throw new Error("Wrong PIN.");
+  await storageSet(sessionStore, {[VAULT_SESSION_KEY]: await exportKey(key)});
+  const filled = await backfillFingerprints(vault, key);
+  if (filled) {
+    vault = filled;
+    await storageSet(chrome.storage.local, {[VAULT_KEY]: vault});
+  }
+  return {vault, key};
+}
+
+// ─── Save prompt: a login typed on a Salesforce login page ─────────────
+// The content script reports the submitted form; once the tab lands in the
+// org, it asks whether to show "Save / Update login?". The password waits in
+// storage.session (memory only) for at most CAPTURE_TTL_MS.
+const NEVER_KEY = "sfoc_org_logins_never";
+const captureKey = tabId => "sfoc_capture_" + tabId;
+
+async function recordCapture(request, sender) {
+  if (!sessionStore || !sender.tab || sender.frameId !== 0) return;
+  let host;
+  try { host = new URL(sender.url).hostname.toLowerCase(); } catch (e) { return; }
+  const where = envFromLoginHost(host);
+  const username = String(request.username || "").trim();
+  const password = String(request.password || "");
+  if (!where || !username || !password || username.length > 200 || password.length > 500) return;
+  await storageSet(sessionStore, {[captureKey(sender.tab.id)]: {
+    username, password, host, ...where, expires: Date.now() + CAPTURE_TTL_MS,
+  }});
+}
+
+async function currentCapture(tabId) {
+  if (!sessionStore || tabId == null) return null;
+  const c = await storageGet(sessionStore, captureKey(tabId));
+  if (!c) return null;
+  if (!(c.expires > Date.now())) {
+    await storageRemove(sessionStore, captureKey(tabId));
+    return null;
+  }
+  return c;
+}
+
+// → {show: boolean}. Asked by the content script on every top-frame load.
+async function checkCapture(request, sender) {
+  if (!sender.tab || sender.frameId !== 0) return {show: false};
+  const tabId = sender.tab.id;
+  const c = await currentCapture(tabId);
+  if (!c) return {show: false};
+  let url;
+  try { url = new URL(sender.url); } catch (e) { return {show: false}; }
+  // Back on a login form: the login failed (or was abandoned). Forget it.
+  if (request.loginForm) {
+    await storageRemove(sessionStore, captureKey(tabId));
+    return {show: false};
+  }
+  // Still signing in (verification code, MFA, change password): wait.
+  const host = url.hostname.toLowerCase();
+  if (host === "login.salesforce.com" || host === "test.salesforce.com" ||
+      /\/(_ui\/identity|secur|setup\/secur|_ui\/system\/security|identity)\b/i.test(url.pathname) ||
+      /verification|ChangePassword/i.test(url.pathname)) {
+    return {show: false};
+  }
+  const vault = await loadVault();
+  const key = await sessionKey();
+  const never = (await storageGet(chrome.storage.local, NEVER_KEY)) || [];
+  const offer = await captureOffer(vault, c, {never, decryptSaved: async o => key ? decrypt(key, o.pw).catch(() => null) : null});
+  if (!offer) {
+    await storageRemove(sessionStore, captureKey(tabId));
+    return {show: false};
+  }
+  await storageSet(sessionStore, {[captureKey(tabId)]: {...c, kind: offer.kind, orgId: offer.org ? offer.org.id : null}});
+  return {show: true};
+}
+
+async function handleCapture(request, sender) {
+  const tabId = sender.tab ? sender.tab.id : null;
+  const c = await currentCapture(tabId);
+  if (!c || !c.kind) throw new Error("Nothing to save any more.");
+  const vault = await loadVault();
+  switch (request.message) {
+  case "orgCaptureInfo": {
+    const org = c.orgId && vault ? vault.orgs.find(o => o.id === c.orgId) : null;
+    return {
+      ok: true, kind: c.kind, username: c.username, host: c.host, env: c.env, envLabel: ENV_LABELS[c.env],
+      orgName: org ? org.name : "", suggestedName: suggestOrgName(c, vault ? vault.orgs : []),
+      setUp: !!vault, unlocked: !!vault && !!(await sessionKey()),
+    };
+  }
+  case "orgCaptureSave": {
+    let v, key;
+    if (!vault) {
+      if (!sessionStore) throw new Error("This browser does not support session storage.");
+      ({vault: v, key} = await createVault(request.pin));
+      await storageSet(sessionStore, {[VAULT_SESSION_KEY]: await exportKey(key)});
+    } else {
+      key = await sessionKey();
+      v = vault;
+      if (!key) ({vault: v, key} = await unlockWithPin(request.pin));
+    }
+    const prev = c.kind === "update" ? v.orgs.find(o => o.id === c.orgId) : null;
+    const org = prev
+      ? {id: prev.id, name: prev.name, env: prev.env, customUrl: prev.customUrl, username: prev.username, password: c.password}
+      : {name: request.name, env: c.env, customUrl: c.customUrl, username: c.username, password: c.password};
+    await storageSet(chrome.storage.local, {[VAULT_KEY]: await saveOrg(v, key, org)});
+    await storageRemove(sessionStore, captureKey(tabId));
+    return {ok: true};
+  }
+  case "orgCaptureNever": {
+    const never = (await storageGet(chrome.storage.local, NEVER_KEY)) || [];
+    const k = neverKey(c);
+    if (!never.includes(k)) await storageSet(chrome.storage.local, {[NEVER_KEY]: [...never, k].slice(-50)});
+    await storageRemove(sessionStore, captureKey(tabId));
+    return {ok: true};
+  }
+  case "orgCaptureDismiss":
+    await storageRemove(sessionStore, captureKey(tabId));
+    return {ok: true};
+  }
+  return null;
+}
+
+const CAPTURE_MESSAGES = new Set(["orgCaptureInfo", "orgCaptureSave", "orgCaptureNever", "orgCaptureDismiss"]);
+
+async function handleVault(request, sender) {
+  switch (request.message) {
+  case "orgVaultStatus":
+    return vaultStatus();
+  case "orgVaultSetup": {
+    if (await loadVault()) throw new Error("A PIN is already set.");
+    if (!sessionStore) throw new Error("This browser does not support session storage.");
+    const {vault, key} = await createVault(request.pin);
+    await storageSet(chrome.storage.local, {[VAULT_KEY]: vault});
+    await storageSet(sessionStore, {[VAULT_SESSION_KEY]: await exportKey(key)});
+    return vaultStatus();
+  }
+  case "orgVaultUnlock":
+    await unlockWithPin(request.pin);
+    return vaultStatus();
+  case "orgVaultLock":
+    await storageRemove(sessionStore, VAULT_SESSION_KEY);
+    await storageRemove(sessionStore, PENDING_LOGIN_KEY);
+    return vaultStatus();
+  case "orgVaultSave": {
+    const {vault, key} = await requireUnlocked();
+    await storageSet(chrome.storage.local, {[VAULT_KEY]: await saveOrg(vault, key, request.org || {})});
+    return vaultStatus();
+  }
+  case "orgVaultDelete": {
+    const vault = await loadVault();
+    if (vault) await storageSet(chrome.storage.local, {[VAULT_KEY]: deleteOrg(vault, request.id)});
+    return vaultStatus();
+  }
+  case "orgVaultReset":
+    await storageRemove(chrome.storage.local, VAULT_KEY);
+    await storageRemove(sessionStore, VAULT_SESSION_KEY);
+    await storageRemove(sessionStore, PENDING_LOGIN_KEY);
+    return vaultStatus();
+  case "orgLogin": {
+    const {vault, key} = await requireUnlocked();
+    const org = (vault.orgs || []).find(o => o.id === request.id);
+    if (!org) throw new Error("That org is no longer saved.");
+    const url = loginUrlOf(org);
+    if (!url) throw new Error("This org's login URL is not valid. Edit it.");
+    const password = await decrypt(key, org.pw);
+    const openIn = tabId => storageSet(sessionStore, {[PENDING_LOGIN_KEY]: {
+      tabId, orgId: org.id, username: org.username, password, host: loginHostOf(org), expires: Date.now() + PENDING_TTL_MS,
+    }});
+    org.lastUsed = Date.now();
+    await storageSet(chrome.storage.local, {[VAULT_KEY]: vault});
+    // The panel iframe's tab is the login page it sits on.
+    const tabId = sender.tab && sender.tab.id != null ? sender.tab.id : null;
+    if (request.newTab || tabId == null) {
+      const tab = await new Promise(resolve => chrome.tabs.create({url: "about:blank", active: true}, resolve));
+      await openIn(tab.id);
+      await new Promise(resolve => chrome.tabs.update(tab.id, {url}, () => { void chrome.runtime.lastError; resolve(); }));
+    } else {
+      await openIn(tabId);
+      await new Promise(resolve => chrome.tabs.update(tabId, {url}, () => { void chrome.runtime.lastError; resolve(); }));
+    }
+    return {ok: true};
+  }
+  }
+  return null;
+}
+
+// The content script on a login page asks once per load. Only the tab the
+// login was started for, its top frame, on the org's own login host, in time.
+async function takePendingLogin(sender) {
+  if (!sessionStore || !sender || !sender.tab) return null;
+  const pending = await storageGet(sessionStore, PENDING_LOGIN_KEY);
+  if (!pendingMatches(pending, {tabId: sender.tab.id, frameId: sender.frameId, url: sender.url})) return null;
+  await storageRemove(sessionStore, PENDING_LOGIN_KEY);
+  return {username: pending.username, password: pending.password};
+}
+
+const VAULT_MESSAGES = new Set(["orgVaultStatus", "orgVaultSetup", "orgVaultUnlock", "orgVaultLock", "orgVaultSave",
+  "orgVaultDelete", "orgVaultReset", "orgLogin"]);
+
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (request && VAULT_MESSAGES.has(request.message)) {
+    if (!isExtensionPage(sender)) {
+      sendResponse({ok: false, error: "Not allowed"});
+      return false;
+    }
+    handleVault(request, sender).then(sendResponse, err => sendResponse({ok: false, error: String(err && err.message || err)}));
+    return true;
+  }
+  if (request && request.message === "orgLoginPending") {
+    takePendingLogin(sender).then(sendResponse, () => sendResponse(null));
+    return true;
+  }
+  // From the content script: a login form was submitted / a page loaded.
+  if (request && request.message === "orgLoginCaptured") {
+    recordCapture(request, sender).then(() => sendResponse({ok: true}), () => sendResponse({ok: false}));
+    return true;
+  }
+  if (request && request.message === "orgCaptureCheck") {
+    checkCapture(request, sender).then(sendResponse, () => sendResponse({show: false}));
+    return true;
+  }
+  // From the save prompt iframe (extension page) in that tab.
+  if (request && CAPTURE_MESSAGES.has(request.message)) {
+    if (!isExtensionPage(sender)) {
+      sendResponse({ok: false, error: "Not allowed"});
+      return false;
+    }
+    handleCapture(request, sender).then(sendResponse, err => sendResponse({ok: false, error: String(err && err.message || err)}));
+    return true;
+  }
   // Cross-origin LLM call proxied through the service worker so it always
   // runs with host_permissions (options page / content script fetch can
   // throw a bare "Failed to fetch" when CORS or permissions aren't ready).

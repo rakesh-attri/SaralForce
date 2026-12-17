@@ -81,7 +81,8 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "object-creator.html"
+        "object-creator.html",
+        "org-save.html"
       ],
       "matches": [
         "https://*.salesforce.com/*",
@@ -103,6 +104,18 @@
         "https://*.lightning.force.com.mcas.ms/*",
         "https://*.force.com/*",
         "https://*.builder.salesforce-experience.com/*"
+      ]
+    },
+    {
+      "resources": [
+        "org-logins.html"
+      ],
+      "matches": [
+        "https://login.salesforce.com/*",
+        "https://test.salesforce.com/*",
+        "https://*.my.salesforce.com/*",
+        "https://*.my.salesforce.mil/*",
+        "https://*.my.sfcrmproducts.cn/*"
       ]
     }
   ],
