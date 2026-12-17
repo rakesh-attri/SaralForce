@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import {
   MAX_ORGS, ENVIRONMENTS, isLoginHost, validateCustomUrl, loginUrlOf, loginHostOf, validateOrg, pendingMatches,
   createVault, unlockVault, saveOrg, deleteOrg, publicOrgs, decrypt, encrypt, pinError,
   envFromLoginHost, suggestOrgName, findSavedLogin, captureOffer, backfillFingerprints, neverKey,
+  VAULT_KEY, loginStartUrl, isVaultShape,
 } from "../../addon/core/org-vault.js";
 
 // Low iteration count keeps the tests fast; the real vault uses PBKDF2_ITERATIONS.
@@ -28,6 +30,12 @@ test("custom URL validation", () => {
   assert.ok(isLoginHost("login.salesforce.com"));
   assert.ok(isLoginHost("acme.my.salesforce.mil"));
   assert.ok(!isLoginHost("salesforce.com"));
+  assert.ok(isLoginHost("orgfarm-a89f3929ac-dev-ed.develop.my.salesforce.com"));
+  assert.ok(isLoginHost("acme--uat.sandbox.my.salesforce.com"));
+  assert.ok(isLoginHost("x.scratch.my.salesforce.com"));
+  assert.ok(!isLoginHost("x.my.salesforce.com.evil.com"));
+  assert.ok(!isLoginHost("x.lightning.force.com"));
+  assert.ok(!isLoginHost("my.salesforce.com"));
 });
 
 test("org validation: names, cap, username", () => {
@@ -40,7 +48,7 @@ test("org validation: names, cap, username", () => {
   assert.match(validateOrg(base, saved), /already saved/);
   assert.equal(validateOrg({...base, id: "a"}, saved), null, "editing keeps its own name");
   const full = Array.from({length: MAX_ORGS}, (_, i) => ({id: "o" + i, name: "Org " + i}));
-  assert.match(validateOrg({...base, name: "Sixth"}, full), /up to 5/);
+  assert.match(validateOrg({...base, name: "Sixth"}, full), /up to 10/);
 });
 
 test("pending login only for the same tab, top frame, host and in time", () => {
@@ -96,7 +104,7 @@ test("cap enforced when saving", async () => {
   const {vault, key} = await createVault("4321", IT);
   let v = vault;
   for (let i = 0; i < MAX_ORGS; i++) v = await saveOrg(v, key, {...base, name: "Org " + i});
-  await assert.rejects(() => saveOrg(v, key, {...base, name: "Org 6"}), /up to 5/);
+  await assert.rejects(() => saveOrg(v, key, {...base, name: "Org 11"}), /up to 10/);
 });
 
 test("captured login: environment from the login host", () => {
@@ -104,6 +112,7 @@ test("captured login: environment from the login host", () => {
   assert.deepEqual(envFromLoginHost("test.salesforce.com"), {env: "sandbox", customUrl: ""});
   assert.deepEqual(envFromLoginHost("acme--uat.sandbox.my.salesforce.com"), {env: "custom", customUrl: "https://acme--uat.sandbox.my.salesforce.com"});
   assert.equal(envFromLoginHost("acme.lightning.force.com"), null);
+  assert.equal(envFromLoginHost("orgfarm-x-dev-ed.develop.my.salesforce.com").env, "custom");
   assert.equal(envFromLoginHost("example.com"), null);
 });
 
@@ -111,6 +120,7 @@ test("captured login: suggested names are unique", () => {
   assert.equal(suggestOrgName({username: "admin@acme.com", env: "production"}), "Acme");
   assert.equal(suggestOrgName({username: "admin@acme.com.uat", env: "sandbox"}), "Acme uat");
   assert.equal(suggestOrgName({username: "a@b.com", env: "custom", customUrl: "https://acme--dev.sandbox.my.salesforce.com"}), "Acme dev");
+  assert.equal(suggestOrgName({username: "a@b.com", env: "custom", customUrl: "https://orgfarm-a89f-dev-ed.develop.my.salesforce.com"}), "Orgfarm-a89f-dev-ed");
   assert.equal(suggestOrgName({username: "admin@acme.com", env: "production"}, [{name: "Acme"}, {name: "acme 2"}]), "Acme 3");
 });
 
@@ -137,4 +147,36 @@ test("captured login: save, update, same, never, full", async () => {
 
   for (let i = 0; i < MAX_ORGS - 1; i++) v = await saveOrg(v, key, {...base, name: "Org " + i});
   assert.equal(await captureOffer(v, {...cap, username: "new@acme.com"}), null, "list full: no save offer");
+});
+
+test("one-click login starts on the username form", () => {
+  assert.equal(loginStartUrl({env: "production"}), "https://login.salesforce.com/?login=1");
+  assert.equal(loginStartUrl({env: "sandbox"}), "https://test.salesforce.com/?login=1");
+  assert.equal(loginStartUrl({env: "custom", customUrl: "orgfarm-x-dev-ed.develop.my.salesforce.com"}),
+    "https://orgfarm-x-dev-ed.develop.my.salesforce.com/?login=1");
+  assert.equal(loginStartUrl({env: "custom", customUrl: "https://evil.example.com"}), null);
+});
+
+// Saved logins must survive SaralForce updates: a vault written by v2.4.6
+// (frozen below) has to stay readable by every later version, under the same
+// storage key. If this fails, the change would orphan users' saved logins.
+test("vaults saved by earlier versions still unlock and decrypt", async () => {
+  assert.equal(VAULT_KEY, "sfoc_org_logins");
+  const fixture = JSON.parse(fs.readFileSync(new URL("./fixtures/org-vault-v1.json", import.meta.url), "utf8"));
+  assert.ok(isVaultShape(fixture));
+  assert.equal(await unlockVault(fixture, "0000"), null);
+  const key = await unlockVault(fixture, "2468");
+  assert.ok(key);
+  const pw = {};
+  for (const o of fixture.orgs) pw[o.name] = await decrypt(key, o.pw);
+  assert.deepEqual(pw, {"Fixture Prod": "prod-pw-1", "Fixture UAT": "uat-pw-2", "Fixture Dev": "dev-pw-3"});
+  assert.deepEqual(publicOrgs(fixture).map(o => o.loginUrl),
+    ["https://login.salesforce.com", "https://test.salesforce.com", "https://fixture-dev-ed.develop.my.salesforce.com"]);
+});
+
+test("vault shape check", () => {
+  assert.ok(!isVaultShape(null));
+  assert.ok(!isVaultShape({v: 2}));
+  assert.ok(!isVaultShape({v: 1, salt: "a", check: {iv: "a", ct: "b"}, orgs: [{id: "x"}]}));
+  assert.ok(isVaultShape({v: 1, salt: "a", check: {iv: "a", ct: "b"}, orgs: []}));
 });

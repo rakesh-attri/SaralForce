@@ -20,14 +20,15 @@ html.dark {
   --ol-danger: #ff6b66;
   --ol-input: #0f1422;
 }
-* { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; }
-body {
+.ol, .ol * { box-sizing: border-box; }
+html:has(body.ol-page), body.ol-page { margin: 0; height: 100%; }
+body.ol-page {
   background: var(--ol-bg);
   color: var(--ol-fg);
   font: 13px/1.45 "Salesforce Sans", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
 }
-.ol { display: flex; flex-direction: column; height: 100%; }
+.ol { display: flex; flex-direction: column; height: 100%; color: var(--ol-fg);
+  font: 13px/1.45 "Salesforce Sans", system-ui, -apple-system, "Segoe UI", Arial, sans-serif; }
 .ol-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 10px 12px; border-bottom: 1px solid var(--ol-border);
@@ -74,3 +75,19 @@ body {
 .ol-error { color: var(--ol-danger); font-size: 12px; margin: 0 0 10px; }
 .ol-empty { text-align: center; color: var(--ol-muted); padding: 24px 8px; }
 .ol-center { max-width: 280px; margin: 12px auto 0; }
+
+/* Options page: the manager sits in a card instead of filling an iframe. */
+.opt-logins-box { border: 1px solid var(--ol-border); border-radius: 10px; overflow: hidden; height: 560px; background: var(--ol-bg); }
+.ol-never { margin-top: 14px; }
+
+/* Toolbar popup */
+html:has(body.ol-popup) { height: auto; }
+body.ol-page.ol-popup { width: 340px; height: auto; min-height: 120px; max-height: 560px; overflow-x: hidden; }
+body.ol-popup .ol-body { overflow-x: hidden; }
+body.ol-popup .ol { height: auto; max-height: 560px; }
+.ol-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--ol-border); border-radius: 8px;
+  background: var(--ol-card); margin-bottom: 6px; cursor: pointer; text-align: left; width: 100%; font: inherit; color: inherit; }
+.ol-row:hover, .ol-row:focus-visible { border-color: var(--ol-accent); outline: none; }
+.ol-row-main { flex: 1; min-width: 0; }
+.ol-row .ol-user { margin: 0; }
+.ol-this-tab { flex: none; }

@@ -10,7 +10,8 @@
     "128": "icon128.png"
   },
   "action": {
-    "default_title": "Open SaralForce (Ctrl+Shift+S)",
+    "default_title": "SaralForce: org logins here, toolkit on Salesforce pages (Ctrl+Shift+S)",
+    "default_popup": "popup.html",
     "default_icon": {
       "16": "icon16.png",
       "32": "icon32.png",
@@ -108,7 +109,8 @@
     },
     {
       "resources": [
-        "org-logins.html"
+        "org-logins.html",
+        "mascot-mini.webp"
       ],
       "matches": [
         "https://login.salesforce.com/*",

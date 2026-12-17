@@ -8,12 +8,14 @@ import {SETTINGS_TOUR} from "./ui/tour-content.js";
 import {GitHubCard} from "./ui/github-settings.js";
 import {AiUsageCard} from "./ui/usage-settings.js";
 import {Showcase, SHOWCASE_KEY, FEATURE_COUNT} from "./ui/showcase.js";
+import {OrgLoginsManager, NeverSaveList, OrgLoginsBackup} from "./ui/org-logins-ui.js";
 
 // Which page of Settings opens: "Explore features" right after install (or
 // from the panel's ? → What can SaralForce do?), the settings after that.
 function initialPage() {
   if (location.hash === "#features") return "features";
   if (location.hash === "#settings") return "settings";
+  if (location.hash === "#logins") return "logins";
   const st = getSetting(SHOWCASE_KEY, null);
   return st && st.visited ? "settings" : "features";
 }
@@ -349,18 +351,29 @@ class OptionsApp extends React.Component {
           h("a", {className: "opt-brand", href: "https://rakesh-attri.github.io/SaralForce/", target: "_blank", rel: "noopener noreferrer", title: "SaralForce website"},
             h("img", {className: "opt-logo", src: "logo-full.png", alt: "SaralForce"})),
           h("div", {className: "opt-hero-text"},
-            h("h1", null, this.state.page === "features" ? "What can SaralForce do?" : "Settings"),
+            h("h1", null, this.state.page === "features" ? "What can SaralForce do?" : this.state.page === "logins" ? "Org Logins" : "Settings"),
             h("p", null, this.state.page === "features"
               ? "Every tool, with a picture and how to use it. Pick your role or search for what you want to do."
-              : "Set up the optional AI assistant and a few preferences.")),
+              : this.state.page === "logins"
+                ? "Save up to 10 org logins and sign in with one click from the SaralForce toolbar icon."
+                : "Set up the optional AI assistant and a few preferences.")),
           this.state.appVersion && h("span", {className: "opt-version"}, `v${this.state.appVersion}`)),
         h("nav", {className: "opt-tabs", role: "tablist", "aria-label": "Settings pages"},
-          [["settings", "⚙️", "Settings"], ["features", "🧭", `Explore features · ${FEATURE_COUNT}`]].map(([id, icon, label]) =>
+          [["settings", "⚙️", "Settings"], ["logins", "🔑", "Org Logins"], ["features", "🧭", `Explore features · ${FEATURE_COUNT}`]].map(([id, icon, label]) =>
             h("button", {
               key: id, role: "tab", id: `opt-tab-${id}`, "aria-selected": this.state.page === id,
               className: "opt-tab" + (this.state.page === id ? " on" : ""), onClick: () => this.setPage(id)
             }, h("span", {"aria-hidden": "true"}, icon), " ", label)))),
 
+      this.state.page === "logins" ? h("main", {className: "opt-main"},
+        h("section", {className: "opt-card opt-logins"},
+          h("div", {className: "opt-logins-box"}, h(OrgLoginsManager, null)),
+          h("p", {className: "opt-help", style: {marginTop: "12px"}},
+            "How to use: click the SaralForce icon in the browser toolbar on any non-Salesforce tab (or the launcher on a Salesforce login page) and pick an org. ",
+            "When you sign in by hand on a Salesforce login page, SaralForce offers to save or update that login, like a password manager. ",
+            "Passwords are encrypted with your PIN and stay on this computer."),
+          h(OrgLoginsBackup, null),
+          h(NeverSaveList, null))) :
       this.state.page === "features" ? h("main", {className: "opt-main opt-main-wide"},
         h(Showcase, {
           host: this.props.sfHost,

@@ -1,0 +1,53 @@
+{
+  "v": 1,
+  "salt": "hzoRxobiM+eey31eLKNSKg==",
+  "iterations": 1000,
+  "check": {
+    "iv": "sWhy31qX4pU/eLb0",
+    "ct": "KV++dyXeLG5x9+6EUZ0esQbszs9iA/Rewl7xRDb8da+CAwor"
+  },
+  "orgs": [
+    {
+      "id": "26S58k0L4NX4",
+      "name": "Fixture Prod",
+      "env": "production",
+      "customUrl": "",
+      "username": "prod@fixture.test",
+      "pw": {
+        "iv": "ozdEuFIJzOzBXvkL",
+        "ct": "VoYBmTFlSmm/rY1D0IzLQVLNzUwWVR4qKg=="
+      },
+      "pwSalt": "eV6J4WIR7QnoEEXQAk1c9A==",
+      "pwHash": "UirJV6QYDgZCeTWSrldxIaDyqIRoknz9mJioD2qWL0E=",
+      "lastUsed": 0
+    },
+    {
+      "id": "xPXCTPrP2UE0",
+      "name": "Fixture UAT",
+      "env": "sandbox",
+      "customUrl": "",
+      "username": "uat@fixture.test.uat",
+      "pw": {
+        "iv": "8xWnwo11b3Y/PyU8",
+        "ct": "8Nh8BSSqqTvI24dUSalia47AAYL/OfKq"
+      },
+      "pwSalt": "JbrWQFFkYgC2Zv4ZFaNB2A==",
+      "pwHash": "xlmNhrOi3en4es/L/XvKPkJot8AjOI/ElVwq89NPLPQ=",
+      "lastUsed": 0
+    },
+    {
+      "id": "90ftLIomp39M",
+      "name": "Fixture Dev",
+      "env": "custom",
+      "customUrl": "https://fixture-dev-ed.develop.my.salesforce.com",
+      "username": "dev@fixture.test",
+      "pw": {
+        "iv": "+wdB3cVZbxzkX0z0",
+        "ct": "kxowmID9awKMcN1FUZ22ChF6j/jrBH2a"
+      },
+      "pwSalt": "T5SfHlbgBo+JxQb1heWhpw==",
+      "pwHash": "Mh/0B/H/1p4auf4cF2agXCRRFRmz9/pE2bk1+04pdDI=",
+      "lastUsed": 0
+    }
+  ]
+}
