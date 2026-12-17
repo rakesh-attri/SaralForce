@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   MAX_ORGS, ENVIRONMENTS, isLoginHost, validateCustomUrl, loginUrlOf, loginHostOf, validateOrg, pendingMatches,
   createVault, unlockVault, saveOrg, deleteOrg, publicOrgs, decrypt, encrypt, pinError,
+  envFromLoginHost, suggestOrgName, findSavedLogin, captureOffer, backfillFingerprints, neverKey,
 } from "../../addon/core/org-vault.js";
 
 // Low iteration count keeps the tests fast; the real vault uses PBKDF2_ITERATIONS.
@@ -96,4 +97,44 @@ test("cap enforced when saving", async () => {
   let v = vault;
   for (let i = 0; i < MAX_ORGS; i++) v = await saveOrg(v, key, {...base, name: "Org " + i});
   await assert.rejects(() => saveOrg(v, key, {...base, name: "Org 6"}), /up to 5/);
+});
+
+test("captured login: environment from the login host", () => {
+  assert.deepEqual(envFromLoginHost("login.salesforce.com"), {env: "production", customUrl: ""});
+  assert.deepEqual(envFromLoginHost("test.salesforce.com"), {env: "sandbox", customUrl: ""});
+  assert.deepEqual(envFromLoginHost("acme--uat.sandbox.my.salesforce.com"), {env: "custom", customUrl: "https://acme--uat.sandbox.my.salesforce.com"});
+  assert.equal(envFromLoginHost("acme.lightning.force.com"), null);
+  assert.equal(envFromLoginHost("example.com"), null);
+});
+
+test("captured login: suggested names are unique", () => {
+  assert.equal(suggestOrgName({username: "admin@acme.com", env: "production"}), "Acme");
+  assert.equal(suggestOrgName({username: "admin@acme.com.uat", env: "sandbox"}), "Acme uat");
+  assert.equal(suggestOrgName({username: "a@b.com", env: "custom", customUrl: "https://acme--dev.sandbox.my.salesforce.com"}), "Acme dev");
+  assert.equal(suggestOrgName({username: "admin@acme.com", env: "production"}, [{name: "Acme"}, {name: "acme 2"}]), "Acme 3");
+});
+
+test("captured login: save, update, same, never, full", async () => {
+  const {vault, key} = await createVault("4321", IT);
+  let v = await saveOrg(vault, key, base);
+  const cap = {username: "Admin@acme.com ", password: "s3cret!", host: "login.salesforce.com"};
+  assert.ok(v.orgs[0].pwHash && v.orgs[0].pwSalt);
+  assert.equal(findSavedLogin(v.orgs, cap).id, v.orgs[0].id);
+  assert.equal(await captureOffer(v, cap), null, "same password: nothing to ask");
+  const upd = await captureOffer(v, {...cap, password: "new!"});
+  assert.equal(upd.kind, "update");
+  assert.equal(upd.org.id, v.orgs[0].id);
+  assert.deepEqual(await captureOffer(v, {...cap, host: "test.salesforce.com"}), {kind: "save"}, "same user on another host is a new login");
+  assert.equal(await captureOffer(v, {...cap, password: "new!"}, {never: [neverKey(cap)]}), null);
+
+  // Orgs saved before fingerprints: compare by decrypting when unlocked, else skip.
+  const old = {...v, orgs: v.orgs.map(o => ({...o, pwHash: undefined, pwSalt: undefined}))};
+  assert.equal(await captureOffer(old, {...cap, password: "new!"}), null, "locked and no fingerprint: unknown");
+  assert.equal((await captureOffer(old, {...cap, password: "new!"}, {decryptSaved: o => decrypt(key, o.pw)})).kind, "update");
+  const filled = await backfillFingerprints(old, key);
+  assert.ok(filled.orgs[0].pwHash);
+  assert.equal(await backfillFingerprints(filled, key), null, "nothing left to fill");
+
+  for (let i = 0; i < MAX_ORGS - 1; i++) v = await saveOrg(v, key, {...base, name: "Org " + i});
+  assert.equal(await captureOffer(v, {...cap, username: "new@acme.com"}), null, "list full: no save offer");
 });

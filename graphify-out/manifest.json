@@ -24,9 +24,9 @@
     "semantic_hash": "ca222c5fe3cf94921812c3209a26d024"
   },
   "addon/background.js": {
-    "mtime": 1797434330.1343992,
-    "seen": 1797434521.1744485,
-    "ast_hash": "a71a27e1e96dcf3912042196a8ca4e86",
+    "mtime": 1797434903.0301063,
+    "seen": 1797434981.331772,
+    "ast_hash": "a9239d76cea2c6a9937f5af49c026e01",
     "semantic_hash": ""
   },
   "addon/builder/chat-history.js": {
@@ -72,9 +72,9 @@
     "semantic_hash": "9b73b38a1d4138513cf14cebb039a7d6"
   },
   "addon/button.js": {
-    "mtime": 1797434419.8928113,
-    "seen": 1797434521.174485,
-    "ast_hash": "b0552e515609c4f918183aea27655538",
+    "mtime": 1797434953.998199,
+    "seen": 1797434981.3319046,
+    "ast_hash": "622af966c66c6997346c194f47c6d30d",
     "semantic_hash": ""
   },
   "addon/core/access.js": {
@@ -900,9 +900,9 @@
     "semantic_hash": "a5c89686bcc112e96c4e5eb9e423337f"
   },
   "addon/manifest.json": {
-    "mtime": 1797434468.8524811,
-    "seen": 1797434521.1749096,
-    "ast_hash": "7aea5d88604655c5f30d0def5a2dd29a",
+    "mtime": 1797434939.577637,
+    "seen": 1797434981.332351,
+    "ast_hash": "0637ce028d763c85bbb07190e078cd69",
     "semantic_hash": ""
   },
   "addon/object-creator.js": {
@@ -1116,9 +1116,9 @@
     "semantic_hash": "b888ea6e7b39acbbb4051821b94d0d4f"
   },
   "test/unit/api-version.test.js": {
-    "mtime": 1797434469.0999055,
-    "seen": 1797434521.1750634,
-    "ast_hash": "d4718c28221b1bc118636c2b1b8860b7",
+    "mtime": 1797434939.809654,
+    "seen": 1797434981.33249,
+    "ast_hash": "e9b050edd3d92f5ee493e38cb7b6f538",
     "semantic_hash": ""
   },
   "test/unit/builder-fixes.test.js": {
@@ -2082,9 +2082,9 @@
     "semantic_hash": ""
   },
   "addon/core/org-vault.js": {
-    "mtime": 1797434279.2428222,
-    "seen": 1797434521.1746423,
-    "ast_hash": "c8b61abb29737491195ac7fb2224399e",
+    "mtime": 1797434851.0552864,
+    "seen": 1797434981.3320704,
+    "ast_hash": "b6d14efbe165f0c7a4b7a5fef95593a2",
     "semantic_hash": ""
   },
   "addon/org-logins.js": {
@@ -2094,15 +2094,27 @@
     "semantic_hash": ""
   },
   "test/unit/org-vault.test.js": {
-    "mtime": 1797434299.5675967,
-    "seen": 1797434521.1751575,
-    "ast_hash": "ab0bf3d4c7b161381b681f05570cef4c",
+    "mtime": 1797434865.168378,
+    "seen": 1797434981.332588,
+    "ast_hash": "901dcfa62721990fda667d6559e67e16",
     "semantic_hash": ""
   },
   "addon/org-logins.html": {
     "mtime": 1797434362.9782941,
     "seen": 1797434521.1752503,
     "ast_hash": "e1d41b4fa7de536b10515c2f3c71312a",
+    "semantic_hash": ""
+  },
+  "addon/org-save.js": {
+    "mtime": 1797434922.5634933,
+    "seen": 1797434981.332363,
+    "ast_hash": "1b981e672e3cfb54ad43efe213f3924d",
+    "semantic_hash": ""
+  },
+  "addon/org-save.html": {
+    "mtime": 1797434922.364746,
+    "seen": 1797434981.3326697,
+    "ast_hash": "a0b787622abef8a8887701351fee4481",
     "semantic_hash": ""
   },
   "package-lock.json": {

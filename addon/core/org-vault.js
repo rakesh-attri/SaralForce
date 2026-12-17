@@ -179,6 +179,7 @@ export async function saveOrg(vault, key, org) {
     customUrl: org.env === "custom" ? validateCustomUrl(org.customUrl).url : "",
     username: String(org.username).trim(),
     pw: org.password ? await encrypt(key, org.password) : prev.pw,
+    ...(org.password ? await fingerprintFields(org.password) : {pwSalt: prev.pwSalt, pwHash: prev.pwHash}),
     lastUsed: prev ? prev.lastUsed || 0 : 0,
   };
   return {...vault, orgs: prev ? orgs.map(o => o.id === prev.id ? next : o) : [...orgs, next]};
@@ -186,4 +187,96 @@ export async function saveOrg(vault, key, org) {
 
 export function deleteOrg(vault, id) {
   return {...vault, orgs: (vault.orgs || []).filter(o => o.id !== id)};
+}
+
+// ── Save prompt (password-manager style) ───────────────────────────────
+// A salted, slow fingerprint of each saved password lets the worker tell
+// "same / changed" while the vault is locked, without decrypting anything.
+export const FINGERPRINT_ITERATIONS = 100000;
+export const CAPTURE_TTL_MS = 5 * 60000;
+
+export async function passwordFingerprint(password, saltB64) {
+  const base = await crypto.subtle.importKey("raw", enc.encode(String(password)), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    {name: "PBKDF2", hash: "SHA-256", salt: fromB64(saltB64), iterations: FINGERPRINT_ITERATIONS}, base, 256);
+  return toB64(bits);
+}
+
+async function fingerprintFields(password) {
+  const pwSalt = randomB64(16);
+  return {pwSalt, pwHash: await passwordFingerprint(password, pwSalt)};
+}
+
+// Adds fingerprints to orgs saved before they existed (needs the key).
+export async function backfillFingerprints(vault, key) {
+  let changed = false;
+  const orgs = [];
+  for (const o of vault.orgs || []) {
+    if (o.pwHash || !o.pw) { orgs.push(o); continue; }
+    try {
+      orgs.push({...o, ...(await fingerprintFields(await decrypt(key, o.pw)))});
+      changed = true;
+    } catch (e) {
+      orgs.push(o);
+    }
+  }
+  return changed ? {...vault, orgs} : null;
+}
+
+// Where a login form was submitted → the saved-org environment, or null for
+// a host we would not save (not a Salesforce login host).
+export function envFromLoginHost(host) {
+  const h = String(host || "").toLowerCase();
+  if (h === "login.salesforce.com") return {env: "production", customUrl: ""};
+  if (h === "test.salesforce.com") return {env: "sandbox", customUrl: ""};
+  if (isLoginHost(h)) return {env: "custom", customUrl: "https://" + h};
+  return null;
+}
+
+// The saved org for this username on this login host, if any.
+export function findSavedLogin(orgs, {username, host}) {
+  const u = String(username || "").trim().toLowerCase();
+  const h = String(host || "").toLowerCase();
+  return (orgs || []).find(o => o.username.trim().toLowerCase() === u && loginHostOf(o) === h) || null;
+}
+
+// A unique default name for a newly captured login.
+export function suggestOrgName({username, env, customUrl}, orgs = []) {
+  let base;
+  if (env === "custom") {
+    base = new URL(customUrl).hostname.split(".")[0].replace(/--/g, " ");
+  } else {
+    const domain = String(username || "").split("@")[1] || "";
+    base = domain.split(".")[0] || "Org";
+    if (env === "sandbox") {
+      const sbx = domain.split(".").pop();
+      base += sbx && sbx !== domain.split(".")[0] && !/^(com|org|net|io)$/i.test(sbx) ? " " + sbx : " sandbox";
+    }
+  }
+  base = base.charAt(0).toUpperCase() + base.slice(1);
+  base = base.slice(0, 36);
+  const taken = new Set(orgs.map(o => o.name.trim().toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let i = 2; ; i++) if (!taken.has(`${base} ${i}`.toLowerCase())) return `${base} ${i}`;
+}
+
+// What to offer for a captured login: "save", "update" (with the org), or null
+// (same password, unknown, refused with "Never", or the list is full).
+// `decryptSaved(org)` returns the saved password when the vault is unlocked, else null.
+export async function captureOffer(vault, capture, {never = [], decryptSaved = async () => null} = {}) {
+  const orgs = (vault && vault.orgs) || [];
+  if (never.includes(neverKey(capture))) return null;
+  const org = findSavedLogin(orgs, capture);
+  if (!org) return orgs.length >= MAX_ORGS ? null : {kind: "save"};
+  let same = null;
+  if (org.pwHash && org.pwSalt) same = (await passwordFingerprint(capture.password, org.pwSalt)) === org.pwHash;
+  else {
+    const saved = await decryptSaved(org);
+    if (saved != null) same = saved === capture.password;
+  }
+  return same === false ? {kind: "update", org} : null;
+}
+
+export function neverKey({username, host}) {
+  return `${String(username).trim().toLowerCase()}@${String(host).toLowerCase()}`;
 }

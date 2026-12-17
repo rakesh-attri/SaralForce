@@ -14,9 +14,9 @@ test("button.js has no hardcoded REST API versions", () => {
   assert.doesNotMatch(read("../../addon/button.js"), /\/services\/data\/v\d+\.\d+\//);
 });
 
-test("manifest only exposes the panel page and, to login hosts, the Org Logins page", () => {
+test("manifest only exposes the panel and save-login pages and, to login hosts, the Org Logins page", () => {
   const manifest = JSON.parse(read("../../addon/manifest.json"));
-  assert.deepEqual(manifest.web_accessible_resources.map(r => r.resources).flat(), ["object-creator.html", "org-logins.html"]);
+  assert.deepEqual(manifest.web_accessible_resources.map(r => r.resources).flat(), ["object-creator.html", "org-save.html", "org-logins.html"]);
   const logins = manifest.web_accessible_resources.find(r => r.resources.includes("org-logins.html"));
   assert.deepEqual(logins.resources, ["org-logins.html"]);
   for (const m of logins.matches) {

@@ -81,7 +81,8 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "object-creator.html"
+        "object-creator.html",
+        "org-save.html"
       ],
       "matches": [
         "https://*.salesforce.com/*",

@@ -64,6 +64,8 @@
     if (!sfHost) return;
 
     fillPendingLogin();
+    watchLoginForm();
+    checkSaveOffer();
 
     sendToExtension({message: "getSfHost", url: currentUrl}, (response) => {
       if (response) {
@@ -387,6 +389,7 @@
         el.dispatchEvent(new Event("input", {bubbles: true}));
         el.dispatchEvent(new Event("change", {bubbles: true}));
       };
+      autoFilledLogin = true; // our own login: no "Save this login?" for it
       setVal(user, creds.username);
       setVal(pw, creds.password);
       const btn = document.getElementById("Login");
@@ -396,10 +399,68 @@
   }
 
   window.addEventListener("message", (event) => {
-    if (!event.data || event.data.type !== "sfoc-close-org-logins") return;
-    const ifr = document.getElementById("sfoc-org-logins-iframe");
-    if (ifr && event.source === ifr.contentWindow && event.origin === PANEL_ORIGIN) closeOrgLogins();
+    if (!event.data) return;
+    if (event.data.type === "sfoc-close-org-logins") {
+      const ifr = document.getElementById("sfoc-org-logins-iframe");
+      if (ifr && event.source === ifr.contentWindow && event.origin === PANEL_ORIGIN) closeOrgLogins();
+    } else if (event.data.type === "sfoc-close-org-save") {
+      const ifr = document.getElementById("sfoc-org-save-iframe");
+      if (ifr && event.source === ifr.contentWindow && event.origin === PANEL_ORIGIN) ifr.parentElement.remove();
+    }
   });
+
+  // ─── "Save this login?" (password-manager style) ───────────────────
+  // On a login page, a typed username + password is handed to the worker
+  // when the form is submitted. Once the tab lands in the org, the worker
+  // says whether to offer Save (new) or Update (changed password).
+  let autoFilledLogin = false;
+
+  function watchLoginForm() {
+    if (!isLoginPage()) return;
+    const capture = (e) => {
+      if (autoFilledLogin || !e.isTrusted) return;
+      const username = (document.getElementById("username").value || "").trim();
+      const password = document.getElementById("password").value || "";
+      if (!username || !password) return;
+      sendToExtension({message: "orgLoginCaptured", username, password});
+    };
+    document.getElementById("login_form").addEventListener("submit", capture, true);
+    // Also on the button itself, in case the page submits the form from script.
+    const btn = document.getElementById("Login");
+    if (btn) btn.addEventListener("click", capture, true);
+  }
+
+  function checkSaveOffer() {
+    if (window.top !== window) return;
+    sendToExtension({message: "orgCaptureCheck", loginForm: isLoginPage()}, (res) => {
+      if (res && res.show) showSavePrompt();
+    });
+  }
+
+  function showSavePrompt() {
+    if (document.getElementById("sfoc-org-save-iframe") || !document.body) return;
+    const wrap = document.createElement("div");
+    wrap.id = "sfoc-org-save-host";
+    wrap.style.cssText = `
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      width: 340px;
+      height: 250px;
+      z-index: 2147483647;
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+      background: #0B0F19;
+    `;
+    const iframe = document.createElement("iframe");
+    iframe.id = "sfoc-org-save-iframe";
+    iframe.title = "SaralForce: save this login?";
+    iframe.style.cssText = "border:0;width:100%;height:100%;display:block;";
+    iframe.src = chrome.runtime.getURL("org-save.html");
+    wrap.appendChild(iframe);
+    document.body.appendChild(wrap);
+  }
 
   function toggleSidebar() {
     if (isLoginPage()) {
