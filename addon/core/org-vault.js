@@ -302,3 +302,16 @@ export async function captureOffer(vault, capture, {never = [], decryptSaved = a
 export function neverKey({username, host}) {
   return `${String(username).trim().toLowerCase()}@${String(host).toLowerCase()}`;
 }
+
+// ── Passkey prompt during a SaralForce login ───────────────────────────
+// Salesforce's password step may first ask the browser for a passkey, which
+// opens a native dialog SaralForce can't answer. While SaralForce is logging
+// in, that request is declined (like pressing Cancel) so the page falls back
+// to the password. Kept in sync with addon/login-passkey.js, which runs in the
+// page and cannot import.
+export const AUTOLOGIN_MARK = "sfoc-autologin";
+
+export function shouldDeclinePasskey(options, {windowName = "", attr = null} = {}) {
+  const webauthn = !!(options && options.publicKey);
+  return webauthn && (windowName === AUTOLOGIN_MARK || attr === "1");
+}

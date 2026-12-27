@@ -19,7 +19,7 @@
       "128": "icon128.png"
     }
   },
-  "minimum_chrome_version": "102",
+  "minimum_chrome_version": "111",
   "permissions": [
     "cookies",
     "storage"
@@ -44,6 +44,21 @@
     "https://*/*"
   ],
   "content_scripts": [
+    {
+      "matches": [
+        "https://login.salesforce.com/*",
+        "https://test.salesforce.com/*",
+        "https://*.my.salesforce.com/*",
+        "https://*.my.salesforce.mil/*",
+        "https://*.my.sfcrmproducts.cn/*"
+      ],
+      "js": [
+        "login-passkey.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": false
+    },
     {
       "matches": [
         "https://*.salesforce.com/*",

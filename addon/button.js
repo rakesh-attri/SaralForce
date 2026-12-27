@@ -378,7 +378,10 @@
       buttons.find(b => /^(log ?in|login|next|continue|sign in|log in to [a-z ]+)$/i.test(buttonLabel(b))) ||
       buttons.find(b => b.type === "submit" && !/forgot|cancel|back|sso|custom domain/i.test(buttonLabel(b))) || null;
     const otherUser = buttons.find(b => /different user ?name|another (account|user)|use a different|log in with a different/i.test(buttonLabel(b))) || null;
-    return {username, password, submit, otherUser};
+    // A passkey-first step: links or buttons that switch to the password.
+    const passwordWay = els.find(el => (el.tagName === "A" || el.tagName === "BUTTON" || el.getAttribute("role") === "button") &&
+      isVisible(el) && /use (your )?password|log ?in with (a |your )?password|password instead|other (options|ways)|try another way|sign in another way/i.test(buttonLabel(el))) || null;
+    return {username, password, submit, otherUser, passwordWay};
   }
 
   function isLoginPage() {
@@ -394,6 +397,9 @@
     if (desc && desc.set) desc.set.call(el, value); else el.value = value;
     el.dispatchEvent(new Event("input", {bubbles: true, composed: true}));
     el.dispatchEvent(new Event("change", {bubbles: true, composed: true}));
+    // Some pages only enable their button after a key is seen.
+    el.dispatchEvent(new KeyboardEvent("keydown", {bubbles: true, composed: true, key: "Unidentified"}));
+    el.dispatchEvent(new KeyboardEvent("keyup", {bubbles: true, composed: true, key: "Unidentified"}));
     el.dispatchEvent(new FocusEvent("blur", {composed: true}));
   }
 
@@ -440,14 +446,53 @@
   function fillPendingLogin() {
     if (window.top !== window || !onLoginHost()) return;
     sendToExtension({message: "orgLoginPending"}, (creds) => {
-      if (!creds || !creds.username || !creds.password) return;
+      if (!creds || !creds.username || !creds.password) {
+        // No SaralForce login for this page: never leave passkeys blocked.
+        if (window.name === AUTOLOGIN_MARK) markAutoLogin(false);
+        return;
+      }
       autoFilledLogin = true; // our own login: no "Save this login?" for it
+      markAutoLogin(true);
       showLoginLoader(creds.orgName, creds.host || location.hostname);
       runAutoLogin(creds);
     });
   }
 
   let loginCancelled = false;
+
+  // Tells login-passkey.js (page world) to decline passkey prompts while
+  // SaralForce logs in. window.name survives the username → password page.
+  const AUTOLOGIN_MARK = "sfoc-autologin";
+  function markAutoLogin(on) {
+    try {
+      if (on) {
+        window.name = AUTOLOGIN_MARK;
+        document.documentElement.setAttribute("data-sfoc-autologin", "1");
+      } else {
+        if (window.name === AUTOLOGIN_MARK) window.name = "";
+        document.documentElement.removeAttribute("data-sfoc-autologin");
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  function endAutoLogin() {
+    markAutoLogin(false);
+    sendToExtension({message: "orgLoginPendingDone"});
+  }
+
+  // A submit button that is still disabled right after filling: give the
+  // page a moment, then submit the form itself.
+  async function submitLogin(field) {
+    const end = Date.now() + 2000;
+    let g = findLoginFields();
+    while (!g.submit && Date.now() < end) {
+      await sleep(200);
+      g = findLoginFields();
+    }
+    if (g.submit) { g.submit.click(); return; }
+    const form = field.form || document.getElementById("login_form");
+    if (form) form.requestSubmit();
+  }
 
   function loginErrorShown() {
     return deepElements(document.body).some(el =>
@@ -457,11 +502,14 @@
 
   async function runAutoLogin(creds) {
     const deadline = Date.now() + 20000;
+    const startedAt = Date.now();
     let usernameSent = false;
     let pickerClicked = false;
+    let passwordWayClicked = false;
+    let hintShown = false;
     while (Date.now() < deadline && !loginCancelled) {
       if (loginErrorShown()) {
-        sendToExtension({message: "orgLoginPendingDone"});
+        endAutoLogin();
         loaderFailed("Salesforce didn't accept the login. Check the message on the page.");
         return;
       }
@@ -472,14 +520,9 @@
         setFieldValue(f.password, creds.password);
         await sleep(200);
         if (loginCancelled) return;
-        const g = findLoginFields();
-        sendToExtension({message: "orgLoginPendingDone"});
+        endAutoLogin();
         setLoaderStep("Opening your org…");
-        if (g.submit) g.submit.click();
-        else {
-          const form = f.password.form || document.getElementById("login_form");
-          if (form) form.requestSubmit();
-        }
+        await submitLogin(f.password);
         // The page normally leaves now. Still here after a while: say so.
         const waitUntil = Date.now() + 15000;
         while (Date.now() < waitUntil && !loginCancelled) {
@@ -494,19 +537,26 @@
         setFieldValue(f.username, creds.username);
         await sleep(200);
         if (loginCancelled) return;
-        const g = findLoginFields();
-        if (g.submit) g.submit.click();
+        await submitLogin(f.username);
         usernameSent = true;
         setLoaderStep("Waiting for the password page…");
       } else if (!f.username && f.otherUser && !pickerClicked) {
         // "Remembered users" list: switch to typing a username.
         f.otherUser.click();
         pickerClicked = true;
+      } else if (f.passwordWay && !passwordWayClicked) {
+        // Passkey-first step: pick the password instead.
+        f.passwordWay.click();
+        passwordWayClicked = true;
+      }
+      if (!hintShown && Date.now() - startedAt > 5000 && !f.password && (usernameSent || !f.username)) {
+        setLoaderStep("If your browser asks for a passkey, choose Cancel — SaralForce will use your saved password.");
+        hintShown = true;
       }
       await sleep(300);
     }
     if (!loginCancelled) {
-      sendToExtension({message: "orgLoginPendingDone"});
+      endAutoLogin();
       loaderFailed("Couldn't finish logging in. Check the page.");
     }
   }
@@ -610,7 +660,7 @@
     bk.querySelector("button").addEventListener("click", () => {
       if (!bk.querySelector(".card").classList.contains("failed")) {
         loginCancelled = true;
-        sendToExtension({message: "orgLoginPendingDone"});
+        endAutoLogin();
       }
       removeLoader();
     });

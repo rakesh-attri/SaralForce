@@ -5,7 +5,7 @@ import {
   MAX_ORGS, ENVIRONMENTS, isLoginHost, validateCustomUrl, loginUrlOf, loginHostOf, validateOrg, pendingMatches,
   createVault, unlockVault, saveOrg, deleteOrg, publicOrgs, decrypt, encrypt, pinError,
   envFromLoginHost, suggestOrgName, findSavedLogin, captureOffer, backfillFingerprints, neverKey,
-  VAULT_KEY, loginStartUrl, isVaultShape,
+  VAULT_KEY, loginStartUrl, isVaultShape, AUTOLOGIN_MARK, shouldDeclinePasskey,
 } from "../../addon/core/org-vault.js";
 
 // Low iteration count keeps the tests fast; the real vault uses PBKDF2_ITERATIONS.
@@ -179,4 +179,15 @@ test("vault shape check", () => {
   assert.ok(!isVaultShape({v: 2}));
   assert.ok(!isVaultShape({v: 1, salt: "a", check: {iv: "a", ct: "b"}, orgs: [{id: "x"}]}));
   assert.ok(isVaultShape({v: 1, salt: "a", check: {iv: "a", ct: "b"}, orgs: []}));
+});
+
+test("passkey prompts are declined only during a SaralForce login", () => {
+  const webauthn = {publicKey: {challenge: new Uint8Array(8)}};
+  assert.equal(AUTOLOGIN_MARK, "sfoc-autologin");
+  assert.ok(shouldDeclinePasskey(webauthn, {windowName: "sfoc-autologin"}));
+  assert.ok(shouldDeclinePasskey(webauthn, {attr: "1"}));
+  assert.ok(!shouldDeclinePasskey(webauthn, {windowName: ""}), "your own login: passkeys work");
+  assert.ok(!shouldDeclinePasskey(webauthn, {windowName: "something-else", attr: null}));
+  assert.ok(!shouldDeclinePasskey({password: true}, {windowName: "sfoc-autologin"}), "non-WebAuthn calls pass through");
+  assert.ok(!shouldDeclinePasskey(undefined, {attr: "1"}));
 });
