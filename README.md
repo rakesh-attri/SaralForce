@@ -701,6 +701,14 @@ Picklists can also use an org **global value set**, or depend on a **controlling
 
 ## What's New
 
+### v2.4.8
+- **🔑 Sign in with Salesforce — no passkey next time** — connect an Org Login once (the one
+  sign-in Salesforce requires), and after that SaralForce opens the org with a stored token: no
+  password and no passkey, until you change your password or disconnect. Pick the sign-in method
+  per org; saved passwords still work as before
+- **No "No active session" pop-up** on a Salesforce login page: the SaralForce icon opens Org
+  Logins there, including on the "Welcome back" account chooser
+
 ### v2.4.7
 - **🔑 Org Logins** — save up to 10 Salesforce logins (Production, Sandbox or My Domain) on this computer, encrypted
   with your PIN, and log in with one click from the toolbar icon, the login page or Options → Org Logins

@@ -386,10 +386,11 @@
     return {username, password, submit, otherUser, passwordWay};
   }
 
-  function isLoginPage() {
-    if (window.top !== window || !onLoginHost() || !onLoginPath()) return false;
-    const f = findLoginFields();
-    return !!(f.username || f.password);
+  // On a Salesforce login URL in the top frame, whether or not login fields are
+  // showing. The "Welcome back!" account chooser is a login page with no fields,
+  // so the SaralForce icon must open Org Logins there, not the sidebar.
+  function onLoginUrl() {
+    return window.top === window && onLoginHost() && onLoginPath();
   }
 
   // Set a value the way typing does, so the page's own scripts see it.
@@ -862,7 +863,7 @@
   }
 
   function toggleSidebar() {
-    if (isLoginPage()) {
+    if (onLoginUrl()) {
       toggleOrgLogins();
       return;
     }
@@ -874,6 +875,8 @@
   }
 
   function openSidebar() {
+    // A login URL never has a session; open Org Logins instead of alerting.
+    if (onLoginUrl()) { toggleOrgLogins(); return; }
     if (sidebarOpen || opening || !sfHost) return;
     if (launcherTip) dismissLauncherTip();
     opening = true;
@@ -1704,7 +1707,7 @@
   chrome.runtime.onMessage.addListener((request) => {
     if (request.msg === "shortcut_pressed" && request.command === "open-object-creator") {
       if (window.top !== window) return;
-      if (isLoginPage()) {
+      if (onLoginUrl()) {
         toggleOrgLogins();
       } else if (sidebarOpen) {
         closeSidebar();

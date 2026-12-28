@@ -900,9 +900,9 @@
     "semantic_hash": "a5c89686bcc112e96c4e5eb9e423337f"
   },
   "addon/manifest.json": {
-    "mtime": 1798358365.7252502,
-    "seen": 1798358469.5562751,
-    "ast_hash": "eee2dc08522817f18e0ab8f747fbf85f",
+    "mtime": 1798446249.102723,
+    "seen": 1798446311.779907,
+    "ast_hash": "ae758870af4b5a9224c0f5c24bce850c",
     "semantic_hash": ""
   },
   "addon/object-creator.js": {
@@ -966,9 +966,9 @@
     "semantic_hash": "a2453dddae737fe31557b1edfdae9653"
   },
   "addon/ui/tour-content.js": {
-    "mtime": 1797429220.4056687,
-    "seen": 1797434521.1749618,
-    "ast_hash": "024e692da43765381aac55087476e719",
+    "mtime": 1798446249.1092577,
+    "seen": 1798446311.7800076,
+    "ast_hash": "cc11487a07ffc352da64b5c07b6e374b",
     "semantic_hash": ""
   },
   "addon/ui/tour-runner.js": {
@@ -996,9 +996,9 @@
     "semantic_hash": "847dc5e54c7da62151f88f51bce0d4ea"
   },
   "package.json": {
-    "mtime": 1797429220.1594143,
-    "seen": 1797434521.1749868,
-    "ast_hash": "85e4d28eaac8295811a35a8eb4120ee6",
+    "mtime": 1798446249.102723,
+    "seen": 1798446311.7800448,
+    "ast_hash": "a511723508654b2f2c8f6cc93642ff3a",
     "semantic_hash": ""
   },
   "scripts/copy-react.cjs": {
@@ -1470,9 +1470,9 @@
     "semantic_hash": "6b142fa048d17ddc640859c3128de6a3"
   },
   "README.md": {
-    "mtime": 1797429220.4184406,
-    "seen": 1797434521.175238,
-    "ast_hash": "d79b6e27148be943e0e294a9d9653040",
+    "mtime": 1798446249.1092577,
+    "seen": 1798446311.7805197,
+    "ast_hash": "ac49249d09e43fb2d31d9462293bb116",
     "semantic_hash": ""
   },
   "THIRD-PARTY-NOTICES.md": {
@@ -2124,9 +2124,9 @@
     "semantic_hash": ""
   },
   "addon/ui/org-logins-ui.js": {
-    "mtime": 1798441879.8878858,
-    "seen": 1798442138.8127213,
-    "ast_hash": "0f79e732db856c8f1f235eb9ffde3bc4",
+    "mtime": 1798442148.1723773,
+    "seen": 1798446311.7799973,
+    "ast_hash": "c87b83c1021d44dc77500dafdffc065a",
     "semantic_hash": ""
   },
   "addon/popup.html": {

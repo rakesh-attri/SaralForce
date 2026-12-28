@@ -70,6 +70,7 @@ function OrgForm({org, orgs, onSaved, onCancel}) {
   const [form, setForm] = React.useState({
     id: org ? org.id : undefined, name: org ? org.name : "", env: org ? org.env : "production",
     customUrl: org ? org.customUrl : "", username: org ? org.username : "", password: "",
+    credType: org ? (org.credType || "password") : "oauth",
   });
   const [show, setShow] = React.useState(false);
   const [error, setError] = React.useState("");
@@ -109,11 +110,19 @@ function OrgForm({org, orgs, onSaved, onCancel}) {
       h("input", {className: "ol-input", placeholder: "https://acme.my.salesforce.com", value: form.customUrl, onChange: e => set("customUrl", e.target.value)})),
     h("label", {className: "ol-field"}, h("span", null, "Username"),
       h("input", {className: "ol-input", autoComplete: "off", placeholder: "admin@acme.com.uat", value: form.username, onChange: e => set("username", e.target.value)})),
-    h("label", {className: "ol-field"}, h("span", null, "Password"),
-      h("div", {className: "ol-pw"},
-        h("input", {className: "ol-input", type: show ? "text" : "password", autoComplete: "new-password",
-          placeholder: editing ? "Leave blank to keep the current one" : "", value: form.password, onChange: e => set("password", e.target.value)}),
-        h("button", {type: "button", className: "ol-btn ol-btn-sm", onClick: toggleShow}, show ? "Hide" : "Show"))),
+    h("label", {className: "ol-field"}, h("span", null, "Sign-in method"),
+      h("select", {className: "ol-select", value: form.credType, onChange: e => set("credType", e.target.value)},
+        h("option", {value: "oauth"}, "Sign in with Salesforce (no passkey next time)"),
+        h("option", {value: "password"}, "Save a password"))),
+    form.credType === "oauth"
+      ? h("p", {className: "ol-hint"}, editing
+        ? "After saving, use Connect to sign in once. Later logins need no password or passkey."
+        : "After adding, click Connect to sign in once. Later logins need no password or passkey.")
+      : h("label", {className: "ol-field"}, h("span", null, "Password"),
+        h("div", {className: "ol-pw"},
+          h("input", {className: "ol-input", type: show ? "text" : "password", autoComplete: "new-password",
+            placeholder: editing ? "Leave blank to keep the current one" : "", value: form.password, onChange: e => set("password", e.target.value)}),
+          h("button", {type: "button", className: "ol-btn ol-btn-sm", onClick: toggleShow}, show ? "Hide" : "Show"))),
     error && h("p", {className: "ol-error", role: "alert"}, error),
     h("div", {className: "ol-actions"},
       h("button", {type: "button", className: "ol-btn", onClick: onCancel}, "Cancel"),
@@ -121,16 +130,24 @@ function OrgForm({org, orgs, onSaved, onCancel}) {
       h("button", {type: "submit", className: "ol-btn ol-btn-primary", disabled: busy}, busy ? "Saving…" : editing ? "Save" : "Add org")));
 }
 
-function OrgCard({org, onLogin, onEdit, onDelete, busy}) {
+function OrgCard({org, onLogin, onConnect, onEdit, onDelete, busy}) {
+  // An OAuth org that has not been connected yet can only Connect.
+  const needsConnect = org.credType === "oauth" && !org.connected;
   return h("div", {className: "ol-card"},
     h("div", {className: "ol-card-top"},
       h("span", {className: "ol-name", title: org.name}, org.name),
-      h("span", {className: "ol-badge ol-badge-" + org.env}, ENV_LABELS[org.env] || org.env)),
+      h("span", {className: "ol-badge ol-badge-" + org.env}, ENV_LABELS[org.env] || org.env),
+      org.connected && h("span", {className: "ol-chip-ok", title: "Connected — passkey not needed next time"}, "\u2713 Connected")),
     h("div", {className: "ol-user", title: org.username + " · " + org.loginUrl}, org.username),
     h("div", {className: "ol-actions"},
-      h("button", {className: "ol-btn ol-btn-primary ol-btn-sm", disabled: busy, onClick: () => onLogin(org, false)}, "Login"),
-      h("button", {className: "ol-btn ol-btn-sm", disabled: busy, onClick: () => onLogin(org, true)}, "New tab"),
+      needsConnect
+        ? h("button", {className: "ol-btn ol-btn-primary ol-btn-sm", onClick: () => onConnect(org)}, "Connect")
+        : [
+          h("button", {key: "l", className: "ol-btn ol-btn-primary ol-btn-sm", disabled: busy, onClick: () => onLogin(org, false)}, "Login"),
+          h("button", {key: "t", className: "ol-btn ol-btn-sm", disabled: busy, onClick: () => onLogin(org, true)}, "New tab"),
+        ],
       h("span", {className: "ol-spacer"}),
+      org.credType === "oauth" && org.connected && h("button", {className: "ol-btn ol-btn-link ol-btn-sm", onClick: () => onConnect(org)}, "Reconnect"),
       h("button", {className: "ol-btn ol-btn-link ol-btn-sm", onClick: () => onEdit(org)}, "Edit"),
       h("button", {className: "ol-btn ol-btn-link ol-btn-danger ol-btn-sm", onClick: () => onDelete(org)}, "Delete")));
 }
@@ -152,12 +169,22 @@ export function OrgLoginsManager({onClose = null} = {}) {
     if (res.ok) { setStatus(res); setError(""); } else setError(res.error || "Something went wrong.");
   };
 
+  function connect(org) {
+    // The one-time sign-in runs in its own tab; it stores the token and offers
+    // to open the org. Refresh when we come back so the card shows "Connected".
+    window.open(chrome.runtime.getURL("org-login-oauth.html?connect=" + encodeURIComponent(org.id)), "_blank");
+  }
+
   async function login(org, newTab) {
     setBusy(true);
     setError("");
     const res = await sendOrgLogins("orgLogin", {id: org.id, newTab});
     setBusy(false);
-    if (!res.ok) return setError(res.error || "Could not log in.");
+    if (!res.ok) {
+      // Access expired or never connected: send the user through Connect again.
+      if (res.reconnect) { connect(org); refresh(); return; }
+      return setError(res.error || "Could not log in.");
+    }
     if (newTab) refresh();
   }
 
@@ -193,7 +220,7 @@ export function OrgLoginsManager({onClose = null} = {}) {
       error && h("p", {key: "e", className: "ol-error", role: "alert"}, error),
       status.orgs.length === 0
         ? h("div", {key: "empty", className: "ol-empty"}, "No saved orgs yet. Add up to ", MAX_ORGS, " for one-click login.")
-        : status.orgs.map(o => h(OrgCard, {key: o.id, org: o, busy, onLogin: login, onEdit: setEditing, onDelete: remove})),
+        : status.orgs.map(o => h(OrgCard, {key: o.id, org: o, busy, onLogin: login, onConnect: connect, onEdit: setEditing, onDelete: remove})),
     ];
   }
 
@@ -233,8 +260,8 @@ export function PasskeyHelp() {
   ];
   return h("details", {className: "ol-never ol-passkeys"},
     h("summary", {className: "ol-title"}, "Why does an org still ask for a passkey?"),
-    h("p", {className: "ol-hint"}, "Since July 2026 Salesforce itself requires this check for admin-level users, after the password. No browser extension can skip it. ",
-      "SaralForce saves you repeating it: while you are signed in to an org, clicking it opens that session."),
+    h("p", {className: "ol-hint"}, "Since July 2026 Salesforce itself requires this check for admin-level users, after the password. No browser extension can skip the first sign-in. ",
+      "SaralForce saves you repeating it: connect an org once (the single passkey), and after that it opens a session with a stored token \u2014 no password and no passkey \u2014 until you change your password or disconnect."),
     h("table", null,
       h("thead", null, h("tr", null, h("th", null, "Org"), h("th", null, "What an admin-level user needs"))),
       h("tbody", null, rows.map(([a, b]) => h("tr", {key: a}, h("td", null, a), h("td", null, b))))),
