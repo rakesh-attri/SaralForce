@@ -343,10 +343,12 @@
     return LOGIN_HOST_RE.test(location.hostname.toLowerCase());
   }
 
-  // The login page is served at "/" (or a …login… path); a signed-in Classic
-  // page on the same My Domain host never is.
+  // The login page is served at "/" (or a login path); a signed-in Classic
+  // page on the same My Domain host never is. Keep in sync with isLoginPath in
+  // core/org-vault.js.
   function onLoginPath() {
-    return location.pathname === "/" || /login/i.test(location.pathname);
+    if (/^(login|test)\.salesforce\.com$/.test(location.hostname)) return !location.pathname.startsWith("/_ui/");
+    return /^\/(?:$|(?:login|identitylogin)(?:[./]|$)|secur\/login)/i.test(location.pathname);
   }
 
   function isVisible(el) {
@@ -446,6 +448,23 @@
   function fillPendingLogin() {
     if (window.top !== window || !onLoginHost()) return;
     sendToExtension({message: "orgLoginPending"}, (creds) => {
+      if (creds && creds.guide) {
+        autoFilledLogin = true;
+        markAutoLogin(true);
+        showLoginLoader(creds.orgName, creds.host);
+        switchToPassword();
+        return;
+      }
+      if (creds && creds.sent) {
+        // That check is the user's: only explain it, touch nothing.
+        showLoginNote(creds.orgName ? `Password sent to ${creds.orgName}` : "Password sent",
+          "This org also asks for a passkey or code. Complete it here. While you stay signed in, SaralForce opens this org without logging in again.",
+          "Why can't this be skipped?");
+      } else if (creds && creds.signedIn) {
+        showLoginNote("Already signed in as another user",
+          `SaralForce did not log in as ${creds.username}. Log out of this org, then pick ${creds.orgName || "it"} again.`);
+        return;
+      }
       if (!creds || !creds.username || !creds.password) {
         // No SaralForce login for this page: never leave passkeys blocked.
         if (window.name === AUTOLOGIN_MARK) markAutoLogin(false);
@@ -475,9 +494,42 @@
     } catch (e) { /* ignore */ }
   }
 
-  function endAutoLogin() {
+  // → true once the worker has forgotten the credentials.
+  // submitted: {orgName} when the password is about to go in, so a passkey page
+  // that follows can be explained.
+  function endAutoLogin(submitted) {
     markAutoLogin(false);
-    sendToExtension({message: "orgLoginPendingDone"});
+    return new Promise(resolve => {
+      setTimeout(() => resolve(false), 3000);
+      sendToExtension({message: "orgLoginPendingDone", submitted: !!submitted, orgName: submitted ? submitted.orgName : ""}, res => resolve(!!(res && res.ok)));
+    });
+  }
+
+  // Click a page link or button. A "javascript:" link is blocked when a content
+  // script clicks it, so login-passkey.js (page world) does the click; it
+  // cancels the event to say it did.
+  function clickInPage(el) {
+    const unhandled = el.dispatchEvent(new CustomEvent("sfoc-login-click", {bubbles: true, composed: true, cancelable: true}));
+    if (unhandled) el.click();
+  }
+
+  // The org's passkey page (on its My Domain, so without credentials): press
+  // "Log in with a password". The login goes on at the page that opens.
+  async function switchToPassword() {
+    setLoaderStep("Switching to password…");
+    const deadline = Date.now() + 10000;
+    let clicked = false;
+    while (Date.now() < deadline && !loginCancelled) {
+      const way = clicked ? null : findLoginFields().passwordWay;
+      if (way) {
+        clickInPage(way);
+        clicked = true;
+      }
+      await sleep(300);
+    }
+    if (loginCancelled) return;
+    endAutoLogin();
+    loaderFailed("Continue on this page.");
   }
 
   // A submit button that is still disabled right after filling: give the
@@ -494,10 +546,12 @@
     if (form) form.requestSubmit();
   }
 
-  function loginErrorShown() {
-    return deepElements(document.body).some(el =>
-      (el.id === "error" || (el.classList && (el.classList.contains("loginError") || el.classList.contains("error-message")))) &&
-      isVisible(el) && (el.textContent || "").trim().length > 0);
+  // The message shown on the login page, or "".
+  function loginErrorText() {
+    const el = deepElements(document.body).find(e =>
+      (e.id === "error" || (e.classList && (e.classList.contains("loginError") || e.classList.contains("error-message")))) &&
+      isVisible(e) && (e.textContent || "").trim().length > 0);
+    return el ? el.textContent.trim() : "";
   }
 
   async function runAutoLogin(creds) {
@@ -507,29 +561,42 @@
     let pickerClicked = false;
     let passwordWayClicked = false;
     let hintShown = false;
+    const rejected = "Salesforce didn't accept the login. Check the message on the page.";
+    // The page can open with a message already on it ("Please enter your
+    // password"), so only one that appears after we submit is an answer.
+    let errorBefore = "";
+    const newError = () => { const text = loginErrorText(); return !!text && text !== errorBefore; };
     while (Date.now() < deadline && !loginCancelled) {
-      if (loginErrorShown()) {
+      const f = findLoginFields();
+      if (!f.password && usernameSent && newError()) {
         endAutoLogin();
-        loaderFailed("Salesforce didn't accept the login. Check the message on the page.");
+        loaderFailed(rejected);
         return;
       }
-      const f = findLoginFields();
       if (f.password) {
         setLoaderStep("Entering password…");
         if (f.username && f.username.value !== creds.username) setFieldValue(f.username, creds.username);
         setFieldValue(f.password, creds.password);
         await sleep(200);
         if (loginCancelled) return;
-        endAutoLogin();
+        // Forget the credentials before submitting: a wrong password is then
+        // never sent twice, which could lock the account.
+        const forgotten = await endAutoLogin({orgName: creds.orgName});
+        if (loginCancelled) return;
+        if (!forgotten) {
+          loaderFailed("Something went wrong before logging in. Press Log In on the page, or try again.");
+          return;
+        }
         setLoaderStep("Opening your org…");
+        errorBefore = loginErrorText();
         await submitLogin(f.password);
         // The page normally leaves now. Still here after a while: say so.
         const waitUntil = Date.now() + 15000;
         while (Date.now() < waitUntil && !loginCancelled) {
           await sleep(500);
-          if (loginErrorShown()) break;
+          if (newError()) break;
         }
-        if (!loginCancelled) loaderFailed("Couldn't finish logging in. Check the page.");
+        if (!loginCancelled) loaderFailed(loginErrorText() ? rejected : "Couldn't finish logging in. Check the page.");
         return;
       }
       if (f.username && !usernameSent) {
@@ -537,16 +604,17 @@
         setFieldValue(f.username, creds.username);
         await sleep(200);
         if (loginCancelled) return;
+        errorBefore = loginErrorText();
         await submitLogin(f.username);
         usernameSent = true;
         setLoaderStep("Waiting for the password page…");
       } else if (!f.username && f.otherUser && !pickerClicked) {
         // "Remembered users" list: switch to typing a username.
-        f.otherUser.click();
+        clickInPage(f.otherUser);
         pickerClicked = true;
       } else if (f.passwordWay && !passwordWayClicked) {
         // Passkey-first step: pick the password instead.
-        f.passwordWay.click();
+        clickInPage(f.passwordWay);
         passwordWayClicked = true;
       }
       if (!hintShown && Date.now() - startedAt > 5000 && !f.password && (usernameSent || !f.username)) {
@@ -666,6 +734,43 @@
     });
     loaderRoot.append(style, bk);
     document.documentElement.appendChild(loaderHost);
+  }
+
+  // A small closable note in the corner of the page, for a login that needs
+  // the user. more: label of a link to the Org Logins help in Options.
+  function showLoginNote(title, text, more) {
+    if (document.getElementById("sfoc-login-note")) return;
+    const host = document.createElement("div");
+    host.id = "sfoc-login-note";
+    const root = host.attachShadow({mode: "closed"});
+    root.innerHTML = `
+      <style>
+        :host { all: initial; }
+        .n { position: fixed; top: 16px; right: 16px; z-index: 2147483646; width: min(320px, calc(100vw - 32px)); box-sizing: border-box;
+          padding: 14px 16px; border-radius: 12px; background: #fff; color: #16203a; box-shadow: 0 8px 32px rgba(0,0,0,.25);
+          border-left: 4px solid #ff9a1f; font: 13px/1.45 "Salesforce Sans", system-ui, "Segoe UI", Arial, sans-serif; }
+        b { display: block; font-size: 14px; margin: 0 24px 4px 0; }
+        button { all: unset; cursor: pointer; color: #0b5cab; border-radius: 6px; }
+        button:focus-visible { outline: 2px solid #0b5cab; }
+        .x { position: absolute; top: 8px; right: 10px; padding: 2px 6px; font-size: 16px; color: #5c6478; }
+        .w { margin-top: 8px; }
+        @media (prefers-color-scheme: dark) { .n { background: #121a2e; color: #e8ebf3; } button { color: #5aa7ff; } .x { color: #a3acc2; } }
+      </style>
+      <div class="n" role="status">
+        <button type="button" class="x" aria-label="Close">×</button>
+        <b></b>
+        <span></span>
+        <div><button type="button" class="w" hidden></button></div>
+      </div>`;
+    // Org name and username are text, never markup.
+    root.querySelector("b").textContent = title;
+    root.querySelector("span").textContent = text;
+    root.querySelector(".x").addEventListener("click", () => host.remove());
+    const link = root.querySelector(".w");
+    link.textContent = more || "";
+    link.style.display = more ? "" : "none";
+    link.addEventListener("click", () => sendToExtension({message: "openOptions", section: "logins"}));
+    document.documentElement.appendChild(host);
   }
 
   function setLoaderStep(text) {

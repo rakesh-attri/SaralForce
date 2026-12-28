@@ -10,14 +10,25 @@
 (function() {
   "use strict";
   const MARK = "sfoc-autologin";
+  const marked = () => window.name === MARK ||
+    (document.documentElement && document.documentElement.getAttribute("data-sfoc-autologin") === "1");
+
+  // button.js asks for a click on "Log in with a password": a "javascript:"
+  // link only works when clicked from the page's own world.
+  document.addEventListener("sfoc-login-click", e => {
+    const el = e.composedPath()[0];
+    if (!marked() || !(el instanceof HTMLElement)) return;
+    e.preventDefault();
+    el.click();
+  });
+
   const creds = navigator.credentials;
   if (!creds || typeof creds.get !== "function") return;
   const original = creds.get.bind(creds);
 
-  const marked = () => window.name === MARK ||
-    (document.documentElement && document.documentElement.getAttribute("data-sfoc-autologin") === "1");
-
-  // On the first login page the mark arrives a moment after load; wait briefly.
+  // The mark arrives a moment after the page loads; wait briefly, but only
+  // then: a passkey you ask for later goes straight to the browser.
+  const loadedAt = performance.now();
   async function markedSoon(ms) {
     const end = Date.now() + ms;
     while (!marked() && Date.now() < end) await new Promise(r => setTimeout(r, 50));
@@ -26,7 +37,7 @@
 
   creds.get = async function get(options) {
     if (!(options && options.publicKey)) return original(options);
-    if (marked() || await markedSoon(1500)) {
+    if (marked() || (performance.now() - loadedAt < 5000 && await markedSoon(1500))) {
       throw new DOMException("The operation either timed out or was not allowed.", "NotAllowedError");
     }
     return original(options);

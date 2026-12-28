@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import {
-  MAX_ORGS, ENVIRONMENTS, isLoginHost, validateCustomUrl, loginUrlOf, loginHostOf, validateOrg, pendingMatches,
+  MAX_ORGS, ENVIRONMENTS, isLoginHost, validateCustomUrl, loginUrlOf, loginHostOf, validateOrg, pendingMatches, pendingGuides,
   createVault, unlockVault, saveOrg, deleteOrg, publicOrgs, decrypt, encrypt, pinError,
   envFromLoginHost, suggestOrgName, findSavedLogin, captureOffer, backfillFingerprints, neverKey,
-  VAULT_KEY, loginStartUrl, isVaultShape, AUTOLOGIN_MARK, shouldDeclinePasskey,
+  VAULT_KEY, loginStartUrl, isVaultShape, isLoginPath, landedSignedIn, sessionCandidates, MIN_UNLOCK_PIN, AUTOLOGIN_MARK, shouldDeclinePasskey,
 } from "../../addon/core/org-vault.js";
 
 // Low iteration count keeps the tests fast; the real vault uses PBKDF2_ITERATIONS.
@@ -63,18 +63,20 @@ test("pending login only for the same tab, top frame, host and in time", () => {
 
 test("PIN rules", () => {
   assert.match(pinError("12"), /at least/);
-  assert.equal(pinError("1234"), null);
+  assert.match(pinError("12345"), /at least 6/, "a new PIN");
+  assert.equal(pinError("123456"), null);
+  assert.equal(pinError("1234", MIN_UNLOCK_PIN), null, "a PIN set before still unlocks");
 });
 
 test("vault round trip, wrong PIN, edit and delete", async () => {
-  const {vault, key} = await createVault("4321", IT);
+  const {vault, key} = await createVault("654321", IT);
   let v = await saveOrg(vault, key, base);
   v = await saveOrg(v, key, {name: "UAT", env: "sandbox", username: "admin@acme.com.uat", password: "uatpw"});
   assert.equal(v.orgs.length, 2);
   assert.ok(!JSON.stringify(v).includes("s3cret!"), "passwords are never stored in plain text");
 
-  assert.equal(await unlockVault(v, "0000"), null);
-  const k2 = await unlockVault(v, "4321");
+  assert.equal(await unlockVault(v, "000000"), null);
+  const k2 = await unlockVault(v, "654321");
   assert.ok(k2);
   assert.equal(await decrypt(k2, v.orgs[0].pw), "s3cret!");
 
@@ -94,14 +96,14 @@ test("vault round trip, wrong PIN, edit and delete", async () => {
 });
 
 test("tampered ciphertext fails to decrypt", async () => {
-  const {key} = await createVault("4321", IT);
+  const {key} = await createVault("654321", IT);
   const blob = await encrypt(key, "pw");
   const bad = {...blob, ct: blob.ct.slice(0, -4) + (blob.ct.endsWith("AAAA") ? "BBBB" : "AAAA")};
   await assert.rejects(() => decrypt(key, bad));
 });
 
 test("cap enforced when saving", async () => {
-  const {vault, key} = await createVault("4321", IT);
+  const {vault, key} = await createVault("654321", IT);
   let v = vault;
   for (let i = 0; i < MAX_ORGS; i++) v = await saveOrg(v, key, {...base, name: "Org " + i});
   await assert.rejects(() => saveOrg(v, key, {...base, name: "Org 11"}), /up to 10/);
@@ -125,7 +127,7 @@ test("captured login: suggested names are unique", () => {
 });
 
 test("captured login: save, update, same, never, full", async () => {
-  const {vault, key} = await createVault("4321", IT);
+  const {vault, key} = await createVault("654321", IT);
   let v = await saveOrg(vault, key, base);
   const cap = {username: "Admin@acme.com ", password: "s3cret!", host: "login.salesforce.com"};
   assert.ok(v.orgs[0].pwHash && v.orgs[0].pwSalt);
@@ -149,11 +151,65 @@ test("captured login: save, update, same, never, full", async () => {
   assert.equal(await captureOffer(v, {...cap, username: "new@acme.com"}), null, "list full: no save offer");
 });
 
-test("one-click login starts on the username form", () => {
-  assert.equal(loginStartUrl({env: "production"}), "https://login.salesforce.com/?login=1");
-  assert.equal(loginStartUrl({env: "sandbox"}), "https://test.salesforce.com/?login=1");
+test("the org's passkey page is guided, never given the login", () => {
+  const p = {tabId: 7, host: "test.salesforce.com", expires: 2000};
+  const url = "https://acme--devpro.sandbox.my.salesforce.com/_ui/identity/verification/method/UnifiedPasskeyVerificationUi/e?vcsrf=x";
+  const at = {tabId: 7, frameId: 0, url, now: 1000};
+  assert.ok(pendingGuides(p, at));
+  assert.ok(!pendingMatches(p, at), "no credentials on the My Domain page");
+  assert.ok(!pendingGuides(p, {...at, tabId: 8}));
+  assert.ok(!pendingGuides(p, {...at, frameId: 2}));
+  assert.ok(!pendingGuides(p, {...at, now: 3000}));
+  assert.ok(!pendingGuides(null, at));
+  assert.ok(!pendingGuides(p, {...at, url: "https://evil.example.com/_ui/identity/verification/e"}));
+  assert.ok(!pendingGuides(p, {...at, url: "http://acme.my.salesforce.com/_ui/identity/verification/e"}));
+  assert.ok(!pendingGuides(p, {...at, url: "https://acme.my.salesforce.com/home/home.jsp"}));
+  const own = {...at, url: "https://test.salesforce.com/_ui/identity/verification/e"};
+  assert.ok(pendingGuides(p, own) && !pendingMatches(p, own), "no credentials on the saved host's identity pages either");
+});
+
+test("a saved login is only given to login pages, never to pages of a signed-in org", () => {
+  const p = {tabId: 7, host: "acme.my.salesforce.com", expires: 2000};
+  const gets = path => pendingMatches(p, {tabId: 7, frameId: 0, url: "https://acme.my.salesforce.com" + path, now: 1000});
+  for (const path of ["/", "/?type=twobox", "/?ec=302&startURL=%2Fhome", "/login.jsp", "/secur/login_portal.jsp"]) assert.ok(gets(path), path);
+  for (const path of ["/home/home.jsp", "/005xx0000012345/e", "/apex/CustomerLogin", "/loginHistory", "/secur/frontdoor.jsp",
+    "/_ui/system/security/ChangePassword", "/_ui/identity/verification/e"]) assert.ok(!gets(path), path);
+  const skipped = path => landedSignedIn(p, {tabId: 7, frameId: 0, url: "https://acme.my.salesforce.com" + path});
+  for (const path of ["/home/home.jsp", "/005xx0000012345/e"]) assert.ok(skipped(path), path);
+  for (const path of ["/", "/?type=twobox", "/secur/frontdoor.jsp", "/_ui/identity/verification/e"]) assert.ok(!skipped(path), path);
+  assert.ok(!landedSignedIn(p, {tabId: 8, frameId: 0, url: "https://acme.my.salesforce.com/home/home.jsp"}));
+  assert.ok(isLoginPath("https://login.salesforce.com/anything"));
+  assert.ok(!isLoginPath("not a url"));
+});
+
+test("which signed-in orgs could be a saved login", () => {
+  const sessions = ["acme.my.salesforce.com", "acme--uat.sandbox.my.salesforce.com", "x.scratch.my.salesforce.com", "acme.lightning.force.com", "login.salesforce.com"].map(host => ({host}));
+  assert.deepEqual(sessionCandidates({env: "production"}, sessions), ["acme.my.salesforce.com"]);
+  assert.deepEqual(sessionCandidates({env: "sandbox"}, sessions), ["acme--uat.sandbox.my.salesforce.com", "x.scratch.my.salesforce.com"]);
+  assert.deepEqual(sessionCandidates({env: "custom", customUrl: "https://acme.my.salesforce.com"}, sessions), ["acme.my.salesforce.com"]);
+  assert.deepEqual(sessionCandidates({env: "custom", customUrl: "https://other.my.salesforce.com"}, sessions), []);
+});
+
+test("one login, whether typed on My Domain or on login/test.salesforce.com", () => {
+  const at = host => ({username: "Admin@acme.com", host});
+  const prod = [{id: "p", env: "production", username: "admin@acme.com"}];
+  const sbx = [{id: "s", env: "sandbox", username: "admin@acme.com"}];
+  const custom = [{id: "c", env: "custom", customUrl: "https://acme--uat.sandbox.my.salesforce.com", username: "admin@acme.com"}];
+  assert.equal(findSavedLogin(prod, at("acme.my.salesforce.com")).id, "p");
+  assert.equal(findSavedLogin(prod, at("acme--uat.sandbox.my.salesforce.com")), null);
+  assert.equal(findSavedLogin(sbx, at("acme--uat.sandbox.my.salesforce.com")).id, "s");
+  assert.equal(findSavedLogin(sbx, at("login.salesforce.com")), null);
+  assert.equal(findSavedLogin(custom, at("test.salesforce.com")).id, "c");
+  assert.equal(findSavedLogin(custom, at("other--uat.sandbox.my.salesforce.com")), null);
+  assert.equal(findSavedLogin([...sbx, ...custom], at("acme--uat.sandbox.my.salesforce.com")).id, "c", "the exact address wins");
+  assert.equal(findSavedLogin(prod, at("evil.example.com")), null);
+});
+
+test("one-click login starts on the page with username and password", () => {
+  assert.equal(loginStartUrl({env: "production"}), "https://login.salesforce.com/?type=twobox");
+  assert.equal(loginStartUrl({env: "sandbox"}), "https://test.salesforce.com/?type=twobox");
   assert.equal(loginStartUrl({env: "custom", customUrl: "orgfarm-x-dev-ed.develop.my.salesforce.com"}),
-    "https://orgfarm-x-dev-ed.develop.my.salesforce.com/?login=1");
+    "https://orgfarm-x-dev-ed.develop.my.salesforce.com/?type=twobox");
   assert.equal(loginStartUrl({env: "custom", customUrl: "https://evil.example.com"}), null);
 });
 

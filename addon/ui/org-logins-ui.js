@@ -2,7 +2,7 @@
 // Shared by the panel on Salesforce login pages (org-logins.html, compact) and
 // the Options page's "Org Logins" tab. Passwords are encrypted by the service
 // worker with a master PIN and never come back to these pages.
-import {MAX_ORGS, MIN_PIN, ENV_LABELS, validateOrg, pinError} from "../core/org-vault.js";
+import {MAX_ORGS, MIN_PIN, MIN_UNLOCK_PIN, ENV_LABELS, validateOrg, pinError} from "../core/org-vault.js";
 import {confirmDialog} from "./confirm.js";
 import {typedConfirm} from "./confirm-typed.js";
 
@@ -41,7 +41,7 @@ function PinForm({mode, onDone, onReset}) {
   async function submit(e) {
     e.preventDefault();
     setError("");
-    const err = pinError(pin) || (setup && pin !== pin2 ? "The two PINs do not match." : null);
+    const err = pinError(pin, setup ? MIN_PIN : MIN_UNLOCK_PIN) || (setup && pin !== pin2 ? "The two PINs do not match." : null);
     if (err) return setError(err);
     setBusy(true);
     const res = await sendOrgLogins(setup ? "orgVaultSetup" : "orgVaultUnlock", {pin});
@@ -220,6 +220,26 @@ export function NeverSaveList() {
         const r = await sendOrgLogins("orgNeverRemove", {key: k});
         if (r.ok) setNever(r.never);
       }}, "Remove"))));
+}
+
+// Why an org may still ask for a passkey, and what its admin can change.
+export function PasskeyHelp() {
+  const link = (id, text) => h("a", {href: `https://help.salesforce.com/s/articleView?id=${id}&language=en_US&type=1`, target: "_blank", rel: "noopener"}, text);
+  const rows = [
+    ["Developer Edition, trial or scratch org", "Not enforced: username and password can be enough"],
+    ["Paid org or sandbox", "A passkey, or a temporary code from another admin"],
+    ["Paid org with the “phishing-resistant MFA” extension", "Another method too, such as an authenticator code"],
+    ["Paid org with both MFA extensions, and org-wide MFA turned off", "Username and password only"],
+  ];
+  return h("details", {className: "ol-never ol-passkeys"},
+    h("summary", {className: "ol-title"}, "Why does an org still ask for a passkey?"),
+    h("p", {className: "ol-hint"}, "Since July 2026 Salesforce itself requires this check for admin-level users, after the password. No browser extension can skip it. ",
+      "SaralForce saves you repeating it: while you are signed in to an org, clicking it opens that session."),
+    h("table", null,
+      h("thead", null, h("tr", null, h("th", null, "Org"), h("th", null, "What an admin-level user needs"))),
+      h("tbody", null, rows.map(([a, b]) => h("tr", {key: a}, h("td", null, a), h("td", null, b))))),
+    h("p", {className: "ol-hint"}, "Salesforce's MFA extensions are temporary. An org admin asks for one in Setup → Release Updates → “Finish Preparing for Phishing-Resistant MFA Enforcement for Privileged Users”. ",
+      "More from Salesforce: ", link("005321563", "who is affected"), " · ", link("005388907", "what each setting does"), "."));
 }
 
 // Backup / restore of the encrypted vault (passwords stay encrypted with the

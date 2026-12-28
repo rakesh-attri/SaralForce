@@ -79,6 +79,9 @@ body.ol-page {
 /* Options page: the manager sits in a card instead of filling an iframe. */
 .opt-logins-box { border: 1px solid var(--ol-border); border-radius: 10px; overflow: hidden; height: 560px; background: var(--ol-bg); }
 .ol-never { margin-top: 14px; }
+.ol-passkeys summary { cursor: pointer; font-size: 13px; margin: 4px 0 6px; }
+.ol-passkeys table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 0 0 10px; }
+.ol-passkeys th, .ol-passkeys td { text-align: left; vertical-align: top; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--ol-border); }
 
 /* Toolbar popup */
 html:has(body.ol-popup) { height: auto; }
