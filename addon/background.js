@@ -4,8 +4,9 @@
 import {sameOrgDomain, myDomainLabel} from "./core/sf-host.js";
 import {
   VAULT_KEY, PENDING_TTL_MS, createVault, unlockVault, saveOrg, deleteOrg, publicOrgs, exportKey, importKey,
-  decrypt, loginUrlOf, loginHostOf, pendingMatches, pinError,
+  decrypt, loginHostOf, pendingMatches, pendingGuides, pinError,
   CAPTURE_TTL_MS, ENV_LABELS, envFromLoginHost, suggestOrgName, captureOffer, backfillFingerprints, neverKey,
+  loginStartUrl, isVaultShape, isIdentityPage, landedSignedIn, sessionCandidates, MIN_UNLOCK_PIN,
 } from "./core/org-vault.js";
 
 // Id of the reusable Inspector tab. The worker sleeps between events, so it is
@@ -92,7 +93,8 @@ async function listLoggedInOrgs(storeId) {
 // and the one-shot pending login live in storage.session: memory only,
 // cleared when the browser closes, and not readable by content scripts.
 const VAULT_SESSION_KEY = "sfoc_vault_key";
-const PENDING_LOGIN_KEY = "sfoc_pending_login";
+const PENDING_LOGIN = "sfoc_pending_login_"; // + tab id
+const LOGIN_SENT = "sfoc_login_sent_"; // + tab id: password submitted there (no secrets)
 const sessionStore = chrome.storage.session;
 
 const storageGet = (area, key) => new Promise(resolve => area.get(key, items => {
@@ -102,9 +104,47 @@ const storageGet = (area, key) => new Promise(resolve => area.get(key, items => 
 const storageSet = (area, obj) => new Promise(resolve => area.set(obj, () => { void chrome.runtime.lastError; resolve(); }));
 const storageRemove = (area, key) => new Promise(resolve => area.remove(key, () => { void chrome.runtime.lastError; resolve(); }));
 
-async function loadVault() {
-  return (await storageGet(chrome.storage.local, VAULT_KEY)) || null;
+// Changes to the vault run one after another: each reads it, then writes it
+// back whole, so two at once would lose one.
+let vaultQueue = Promise.resolve();
+function inVaultQueue(fn) {
+  const run = vaultQueue.then(fn);
+  vaultQueue = run.catch(() => {});
+  return run;
 }
+
+// Per-tab entries that may hold a password, in memory only.
+const TAB_SECRETS = [PENDING_LOGIN, LOGIN_SENT, "sfoc_capture_", "sfoc_typed_user_"];
+
+// Removes entries past their time, plus those `also(key)` picks.
+async function sweepTabSecrets(also = () => false) {
+  if (!sessionStore) return;
+  const all = await new Promise(resolve => sessionStore.get(null, items => { void chrome.runtime.lastError; resolve(items || {}); }));
+  const gone = Object.keys(all).filter(k => TAB_SECRETS.some(p => k.startsWith(p)) &&
+    (!(all[k] && all[k].expires > Date.now()) || also(k)));
+  if (gone.length) await storageRemove(sessionStore, gone);
+}
+const forgetPendingLogins = () => sweepTabSecrets(k => k.startsWith(PENDING_LOGIN));
+
+chrome.tabs.onRemoved.addListener(tabId => { sweepTabSecrets(k => TAB_SECRETS.some(p => k === p + tabId)); });
+sweepTabSecrets();
+
+// Saved logins live in storage.local, which the browser keeps across
+// SaralForce updates (only the unlock key in storage.session resets, so the
+// vault comes back locked, never lost). A value this code cannot read is left
+// untouched and reported; only an explicit Reset ever removes it.
+async function loadVault() {
+  const raw = await storageGet(chrome.storage.local, VAULT_KEY);
+  if (raw == null) return null;
+  if (!isVaultShape(raw)) throw new Error("Your saved logins could not be read by this version of SaralForce. They were left untouched; restore a backup or contact support.");
+  return raw;
+}
+
+// Version of SaralForce when the vault was last unlocked: a locked vault
+// with an older one is "locked because SaralForce was updated".
+const UNLOCKED_VERSION_KEY = "sfoc_vault_unlocked_version";
+const currentVersion = () => chrome.runtime.getManifest().version;
+const rememberUnlockedVersion = () => storageSet(chrome.storage.local, {[UNLOCKED_VERSION_KEY]: currentVersion()});
 
 async function sessionKey() {
   if (!sessionStore) return null;
@@ -116,7 +156,9 @@ async function sessionKey() {
 async function vaultStatus() {
   const vault = await loadVault();
   const unlocked = !!vault && !!(await sessionKey());
-  return {ok: true, setUp: !!vault, unlocked, orgs: publicOrgs(vault)};
+  const seen = vault && !unlocked ? await storageGet(chrome.storage.local, UNLOCKED_VERSION_KEY) : null;
+  const afterUpdate = !!seen && seen !== currentVersion();
+  return {ok: true, setUp: !!vault, unlocked, afterUpdate, orgs: publicOrgs(vault)};
 }
 
 async function requireUnlocked() {
@@ -132,9 +174,10 @@ async function requireUnlocked() {
 async function unlockWithPin(pin) {
   let vault = await loadVault();
   if (!vault) throw new Error("Set a PIN first.");
-  const key = pinError(pin) ? null : await unlockVault(vault, pin);
+  const key = pinError(pin, MIN_UNLOCK_PIN) ? null : await unlockVault(vault, pin);
   if (!key) throw new Error("Wrong PIN.");
   await storageSet(sessionStore, {[VAULT_SESSION_KEY]: await exportKey(key)});
+  await rememberUnlockedVersion();
   const filled = await backfillFingerprints(vault, key);
   if (filled) {
     vault = filled;
@@ -150,12 +193,28 @@ async function unlockWithPin(pin) {
 const NEVER_KEY = "sfoc_org_logins_never";
 const captureKey = tabId => "sfoc_capture_" + tabId;
 
+const typedUserKey = tabId => "sfoc_typed_user_" + tabId;
+
+async function recordTypedUsername(request, sender) {
+  if (!sessionStore || !sender.tab || sender.frameId !== 0) return;
+  let host;
+  try { host = new URL(sender.url).hostname.toLowerCase(); } catch (e) { return; }
+  const username = String(request.username || "").trim();
+  if (!envFromLoginHost(host) || !username || username.length > 200) return;
+  await storageSet(sessionStore, {[typedUserKey(sender.tab.id)]: {username, host, expires: Date.now() + CAPTURE_TTL_MS}});
+}
+
 async function recordCapture(request, sender) {
   if (!sessionStore || !sender.tab || sender.frameId !== 0) return;
   let host;
   try { host = new URL(sender.url).hostname.toLowerCase(); } catch (e) { return; }
   const where = envFromLoginHost(host);
-  const username = String(request.username || "").trim();
+  // Two-step page: the username was typed on the step before.
+  let username = String(request.username || "").trim();
+  if (!username) {
+    const typed = await storageGet(sessionStore, typedUserKey(sender.tab.id));
+    if (typed && typed.host === host && typed.expires > Date.now()) username = typed.username;
+  }
   const password = String(request.password || "");
   if (!where || !username || !password || username.length > 200 || password.length > 500) return;
   await storageSet(sessionStore, {[captureKey(sender.tab.id)]: {
@@ -265,6 +324,7 @@ async function handleVault(request, sender) {
     const {vault, key} = await createVault(request.pin);
     await storageSet(chrome.storage.local, {[VAULT_KEY]: vault});
     await storageSet(sessionStore, {[VAULT_SESSION_KEY]: await exportKey(key)});
+    await rememberUnlockedVersion();
     return vaultStatus();
   }
   case "orgVaultUnlock":
@@ -272,7 +332,7 @@ async function handleVault(request, sender) {
     return vaultStatus();
   case "orgVaultLock":
     await storageRemove(sessionStore, VAULT_SESSION_KEY);
-    await storageRemove(sessionStore, PENDING_LOGIN_KEY);
+    await forgetPendingLogins();
     return vaultStatus();
   case "orgVaultSave": {
     const {vault, key} = await requireUnlocked();
@@ -287,22 +347,65 @@ async function handleVault(request, sender) {
   case "orgVaultReset":
     await storageRemove(chrome.storage.local, VAULT_KEY);
     await storageRemove(sessionStore, VAULT_SESSION_KEY);
-    await storageRemove(sessionStore, PENDING_LOGIN_KEY);
+    await forgetPendingLogins();
     return vaultStatus();
+  case "orgVaultReveal": {
+    const {vault, key} = await requireUnlocked();
+    const org = (vault.orgs || []).find(o => o.id === request.id);
+    if (!org) throw new Error("That org is no longer saved.");
+    return {ok: true, password: await decrypt(key, org.pw)};
+  }
+  case "orgVaultExport": {
+    const vault = await loadVault();
+    if (!vault) throw new Error("There are no saved logins to back up.");
+    return {ok: true, vault};
+  }
+  case "orgVaultImport": {
+    const incoming = request.vault;
+    if (!isVaultShape(incoming)) throw new Error("That file is not a SaralForce Org Logins backup.");
+    if (pinError(request.pin, MIN_UNLOCK_PIN)) throw new Error("Enter the PIN that was used when this backup was made.");
+    const key = await unlockVault(incoming, request.pin);
+    if (!key) throw new Error("Wrong PIN for this backup.");
+    const filled = (await backfillFingerprints(incoming, key)) || incoming;
+    await storageSet(chrome.storage.local, {[VAULT_KEY]: filled});
+    await storageSet(sessionStore, {[VAULT_SESSION_KEY]: await exportKey(key)});
+    await rememberUnlockedVersion();
+    return vaultStatus();
+  }
+  case "orgNeverList":
+    return {ok: true, never: (await storageGet(chrome.storage.local, NEVER_KEY)) || []};
+  case "orgNeverRemove": {
+    const never = ((await storageGet(chrome.storage.local, NEVER_KEY)) || []).filter(k => k !== request.key);
+    await storageSet(chrome.storage.local, {[NEVER_KEY]: never});
+    return {ok: true, never};
+  }
   case "orgLogin": {
     const {vault, key} = await requireUnlocked();
     const org = (vault.orgs || []).find(o => o.id === request.id);
     if (!org) throw new Error("That org is no longer saved.");
-    const url = loginUrlOf(org);
-    if (!url) throw new Error("This org's login URL is not valid. Edit it.");
-    const password = await decrypt(key, org.pw);
-    const openIn = tabId => storageSet(sessionStore, {[PENDING_LOGIN_KEY]: {
-      tabId, orgId: org.id, username: org.username, password, host: loginHostOf(org), expires: Date.now() + PENDING_TTL_MS,
-    }});
-    org.lastUsed = Date.now();
-    await storageSet(chrome.storage.local, {[VAULT_KEY]: vault});
-    // The panel iframe's tab is the login page it sits on.
-    const tabId = sender.tab && sender.tab.id != null ? sender.tab.id : null;
+    // Start on the page that has username and password together.
+    const loginUrl = loginStartUrl(org);
+    if (!loginUrl) throw new Error("This org's login URL is not valid. Edit it.");
+    // Already signed in as this user: open that session, no login needed.
+    const live = await findLiveSession(org, sender.tab && sender.tab.cookieStoreId);
+    const url = live ? `https://${live}/` : loginUrl;
+    const password = live ? null : await decrypt(key, org.pw);
+    const openIn = tabId => live ? storageRemove(sessionStore, [PENDING_LOGIN + tabId, LOGIN_SENT + tabId])
+      : storageSet(sessionStore, {[PENDING_LOGIN + tabId]: {
+        tabId, orgId: org.id, orgName: org.name, username: org.username, password, host: loginHostOf(org), expires: Date.now() + PENDING_TTL_MS,
+      }});
+    await inVaultQueue(async () => {
+      const now = await loadVault();
+      const used = now && now.orgs.find(o => o.id === org.id);
+      if (used) {
+        used.lastUsed = Date.now();
+        await storageSet(chrome.storage.local, {[VAULT_KEY]: now});
+      }
+    });
+    // The panel iframe's tab is the login page it sits on; the toolbar popup
+    // has no tab of its own and names the active tab for "this tab".
+    const tabId = typeof request.tabId === "number" ? request.tabId
+      : sender.tab && sender.tab.id != null ? sender.tab.id : null;
     if (request.newTab || tabId == null) {
       const tab = await new Promise(resolve => chrome.tabs.create({url: "about:blank", active: true}, resolve));
       await openIn(tab.id);
@@ -311,24 +414,123 @@ async function handleVault(request, sender) {
       await openIn(tabId);
       await new Promise(resolve => chrome.tabs.update(tabId, {url}, () => { void chrome.runtime.lastError; resolve(); }));
     }
-    return {ok: true};
+    return {ok: true, reused: !!live};
   }
   }
   return null;
 }
 
-// The content script on a login page asks once per load. Only the tab the
-// login was started for, its top frame, on the org's own login host, in time.
-async function takePendingLogin(sender) {
-  if (!sessionStore || !sender || !sender.tab) return null;
-  const pending = await storageGet(sessionStore, PENDING_LOGIN_KEY);
-  if (!pendingMatches(pending, {tabId: sender.tab.id, frameId: sender.frameId, url: sender.url})) return null;
-  await storageRemove(sessionStore, PENDING_LOGIN_KEY);
-  return {username: pending.username, password: pending.password};
+// The host where this saved user is signed in right now, or null. Each
+// candidate org is asked who its own session belongs to; a session id is only
+// ever sent to the org it came from.
+async function findLiveSession(org, storeId) {
+  const wanted = org.username.trim().toLowerCase();
+  const hosts = sessionCandidates(org, await listLoggedInOrgs(storeId));
+  const found = await Promise.all(hosts.map(async host => {
+    try {
+      const sid = await getCookie({url: `https://${host}/`, name: "sid", storeId});
+      if (!sid) return null;
+      const res = await fetch(`https://${host}/services/oauth2/userinfo`, {
+        headers: {Accept: "application/json", Authorization: "Bearer " + sid.value},
+        credentials: "omit", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(3000),
+      });
+      if (!res.ok) return null;
+      const who = await res.json();
+      return String(who.preferred_username || "").trim().toLowerCase() === wanted ? host : null;
+    } catch (e) {
+      return null; // expired, blocked or slow: log in normally
+    }
+  }));
+  return found.find(Boolean) || null;
 }
 
+// The content script on a login host asks once per load. Only the tab the
+// login was started for, its top frame, on the org's own login page, in time.
+async function takePendingLogin(sender) {
+  if (!sessionStore || !sender || !sender.tab) return null;
+  const tabId = sender.tab.id;
+  const pendingKey = PENDING_LOGIN + tabId;
+  const pending = await storageGet(sessionStore, pendingKey);
+  const at = {tabId, frameId: sender.frameId, url: sender.url};
+  if (!pending && sender.frameId === 0 && isIdentityPage(sender.url)) {
+    // The password went in and Salesforce wants more: the page says so, and
+    // leaves the check to the user.
+    const sent = await storageGet(sessionStore, LOGIN_SENT + tabId);
+    return sent && sent.expires > Date.now() ? {sent: true, orgName: sent.orgName} : null;
+  }
+  if (pendingGuides(pending, at)) {
+    // Asked for a passkey first: say a login is under way, without credentials.
+    const guides = (pending.guides || 0) + 1;
+    if (guides > 3) { await storageRemove(sessionStore, pendingKey); return null; }
+    await storageSet(sessionStore, {[pendingKey]: {...pending, guides}});
+    return {guide: true, orgName: pending.orgName || "", host: pending.host};
+  }
+  if (landedSignedIn(pending, at)) {
+    // Someone else's session (the saved user's would have been opened).
+    await storageRemove(sessionStore, pendingKey);
+    return {signedIn: true, orgName: pending.orgName || "", username: pending.username};
+  }
+  if (!pendingMatches(pending, at)) return null;
+  // The two-step login page may reload between the username and password
+  // steps, so the entry stays until the password is submitted
+  // (orgLoginPendingDone) or it expires — but at most 3 page loads, so a
+  // failing login is never retried in a loop.
+  const takes = (pending.takes || 0) + 1;
+  if (takes >= 3) await storageRemove(sessionStore, pendingKey);
+  else await storageSet(sessionStore, {[pendingKey]: {...pending, takes}});
+  return {username: pending.username, password: pending.password, orgName: pending.orgName || "", host: pending.host};
+}
+
+async function finishPendingLogin(request, sender) {
+  if (!sessionStore || !sender || !sender.tab || sender.frameId !== 0) return;
+  await storageRemove(sessionStore, PENDING_LOGIN + sender.tab.id);
+  if (request.submitted) {
+    await storageSet(sessionStore, {[LOGIN_SENT + sender.tab.id]: {
+      orgName: String(request.orgName || "").slice(0, 40), expires: Date.now() + CAPTURE_TTL_MS,
+    }});
+  }
+}
+
+// ─── Toolbar icon: popup off Salesforce, sidebar on a signed-in org ────
+// A tab on a Salesforce host with a session cookie keeps the icon's click
+// (→ sidebar); everywhere else, login pages included, the icon opens the
+// saved-logins popup.
+const SF_PAGE_HOST = /\.(salesforce|force|cloudforce|visualforce|salesforce-setup|sfcrmapps|sfcrmproducts|salesforce-experience)\.(com|mil|cn)(\.mcas\.ms)?$/;
+
+async function syncActionPopup(tabId, url) {
+  if (tabId == null || !chrome.action || !chrome.action.setPopup) return;
+  let popup = "popup.html";
+  try {
+    const u = new URL(url || "");
+    const host = u.hostname.toLowerCase();
+    if (u.protocol === "https:" && SF_PAGE_HOST.test(host) && host !== "login.salesforce.com" && host !== "test.salesforce.com") {
+      const sid = await getCookie({url: u.origin, name: "sid"});
+      if (sid) popup = "";
+    }
+  } catch (e) { /* not a web page: popup */ }
+  chrome.action.setPopup({tabId, popup}, () => void chrome.runtime.lastError);
+}
+
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  if (info.url || info.status === "complete") syncActionPopup(tabId, tab && tab.url);
+  if (info.status === "complete") sweepTabSecrets();
+});
+// Tabs already open when the extension starts or is updated.
+function syncAllActionPopups() {
+  chrome.tabs.query({}, tabs => (tabs || []).forEach(t => syncActionPopup(t.id, t.url)));
+}
+chrome.runtime.onStartup.addListener(syncAllActionPopups);
+chrome.runtime.onInstalled.addListener(syncAllActionPopups);
+chrome.tabs.onActivated.addListener(({tabId}) => {
+  sweepTabSecrets();
+  chrome.tabs.get(tabId, tab => {
+    if (!chrome.runtime.lastError && tab) syncActionPopup(tabId, tab.url);
+  });
+});
+
 const VAULT_MESSAGES = new Set(["orgVaultStatus", "orgVaultSetup", "orgVaultUnlock", "orgVaultLock", "orgVaultSave",
-  "orgVaultDelete", "orgVaultReset", "orgLogin"]);
+  "orgVaultDelete", "orgVaultReset", "orgLogin", "orgNeverList", "orgNeverRemove", "orgVaultReveal", "orgVaultExport",
+  "orgVaultImport"]);
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request && VAULT_MESSAGES.has(request.message)) {
@@ -336,11 +538,21 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       sendResponse({ok: false, error: "Not allowed"});
       return false;
     }
-    handleVault(request, sender).then(sendResponse, err => sendResponse({ok: false, error: String(err && err.message || err)}));
+    // A login may wait on the network; it queues only its own small write.
+    const run = () => handleVault(request, sender);
+    (request.message === "orgLogin" ? run() : inVaultQueue(run)).then(sendResponse, err => sendResponse({ok: false, error: String(err && err.message || err)}));
     return true;
   }
   if (request && request.message === "orgLoginPending") {
     takePendingLogin(sender).then(sendResponse, () => sendResponse(null));
+    return true;
+  }
+  if (request && request.message === "orgLoginPendingDone") {
+    finishPendingLogin(request, sender).then(() => sendResponse({ok: true}), () => sendResponse({ok: false}));
+    return true;
+  }
+  if (request && request.message === "orgLoginUsername") {
+    recordTypedUsername(request, sender).then(() => sendResponse({ok: true}), () => sendResponse({ok: false}));
     return true;
   }
   // From the content script: a login form was submitted / a page loaded.
@@ -358,7 +570,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       sendResponse({ok: false, error: "Not allowed"});
       return false;
     }
-    handleCapture(request, sender).then(sendResponse, err => sendResponse({ok: false, error: String(err && err.message || err)}));
+    inVaultQueue(() => handleCapture(request, sender)).then(sendResponse, err => sendResponse({ok: false, error: String(err && err.message || err)}));
     return true;
   }
   // Cross-origin LLM call proxied through the service worker so it always
@@ -421,7 +633,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return true;
   } else if (request.message == "openOptions") {
     const url = chrome.runtime.getURL("options.html" + (request.host ? `?host=${encodeURIComponent(request.host)}` : "") +
-      (request.section === "features" ? "#features" : ""));
+      (["features", "logins"].includes(request.section) ? "#" + request.section : ""));
     chrome.tabs.create({url});
     sendResponse({ok: true, url});
     return true;

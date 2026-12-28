@@ -70,6 +70,16 @@ export const SETTINGS_TOUR = {
 // Highlights per release, shown once after an update (newest first).
 export const RELEASE_NOTES = [
   {
+    version: "2.4.7",
+    title: "What's new in SaralForce 2.4.7",
+    items: [
+      "🔑 Org Logins: save up to 10 Salesforce logins (Production, Sandbox or My Domain) on this computer, encrypted with your PIN, and log in with one click from the toolbar icon. Manage them in Options → Org Logins.",
+      "When you type a login on a Salesforce login page, SaralForce offers to save it, or to update a changed password.",
+      "If you're already signed in to an org, clicking it opens that session. Salesforce can still ask for a passkey or code after the password.",
+      "Export and import an encrypted backup of your saved logins."
+    ]
+  },
+  {
     version: "2.4.6",
     title: "What's new in SaralForce 2.4.6",
     items: [

@@ -701,6 +701,14 @@ Picklists can also use an org **global value set**, or depend on a **controlling
 
 ## What's New
 
+### v2.4.7
+- **🔑 Org Logins** — save up to 10 Salesforce logins (Production, Sandbox or My Domain) on this computer, encrypted
+  with your PIN, and log in with one click from the toolbar icon, the login page or Options → Org Logins
+- **Save or update prompt** — offers to save a login you type on a Salesforce login page, or update a changed password
+- **Already signed in?** — clicking an org opens your current session, so a passkey is needed less often; Salesforce
+  can still ask for a passkey or code after the password
+- **Encrypted backup** — export and import your saved logins
+
 ### v2.4.6
 - **Clone User for Experience Cloud users** — pick the new user's Contact (or create one on the same Account);
   the role comes from the Contact's Account

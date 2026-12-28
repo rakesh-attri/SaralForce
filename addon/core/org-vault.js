@@ -7,8 +7,10 @@
 // Usernames stay readable so the list shows while locked; only passwords are encrypted.
 
 export const VAULT_KEY = "sfoc_org_logins";
-export const MAX_ORGS = 5;
-export const MIN_PIN = 4;
+export const MAX_ORGS = 10;
+export const MIN_PIN = 6;
+// PINs set before the minimum was raised still unlock their vault or backup.
+export const MIN_UNLOCK_PIN = 4;
 export const PBKDF2_ITERATIONS = 600000;
 export const ENVIRONMENTS = {
   production: "https://login.salesforce.com",
@@ -18,10 +20,30 @@ export const ENV_LABELS = {production: "Production", sandbox: "Sandbox", custom:
 const CHECK_TEXT = "saralforce-org-vault";
 
 // Hosts a saved login may point at: the two generic login hosts, or a My Domain.
-const LOGIN_HOST = /^(login|test)\.salesforce\.com$|^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:--[a-z0-9]+)*(?:\.sandbox)?\.my\.(salesforce\.com|salesforce\.mil|sfcrmproducts\.cn)$/;
+// Any My Domain, including .sandbox., .develop., .scratch., .demo., .patch. and similar.
+const LOGIN_HOST = /^(login|test)\.salesforce\.com$|^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.my\.(salesforce\.com|salesforce\.mil|sfcrmproducts\.cn)$/;
 
 export function isLoginHost(host) {
   return LOGIN_HOST.test(String(host || "").toLowerCase());
+}
+
+const GENERIC_LOGIN_HOST = /^(login|test)\.salesforce\.com$/;
+
+// Is this address a login page, not a page of a signed-in org on the same
+// My Domain host? Saved logins are only ever typed into login pages. Keep in
+// sync with onLoginPath in button.js.
+export function isLoginPath(url) {
+  let u;
+  try { u = new URL(url); } catch (e) { return false; }
+  if (GENERIC_LOGIN_HOST.test(u.hostname.toLowerCase())) return !u.pathname.startsWith("/_ui/");
+  return /^\/(?:$|(?:login|identitylogin)(?:[./]|$)|secur\/login)/i.test(u.pathname);
+}
+
+// Sandbox and scratch orgs log in through test.salesforce.com, all others
+// through login.salesforce.com. Usernames are unique within each of the two.
+export function isSandboxHost(host) {
+  const h = String(host || "").toLowerCase();
+  return h === "test.salesforce.com" || /--|\.(sandbox|scratch)\./.test(h);
 }
 
 // → {url} with the normalised origin, or {error}.
@@ -44,6 +66,18 @@ export function loginUrlOf(org) {
     return r.url || null;
   }
   return ENVIRONMENTS[org.env] || null;
+}
+
+// Where a one-click login starts: the page with username and password together,
+// the one Salesforce's own "Log in with a password" link opens. Asking for the
+// username alone lets an org answer with its passkey page before the password.
+// Never add ?un=: it puts the username in the URL and history.
+export function loginStartUrl(org) {
+  const url = loginUrlOf(org);
+  if (!url) return null;
+  const u = new URL(url);
+  u.searchParams.set("type", "twobox");
+  return u.href;
 }
 
 export function loginHostOf(org) {
@@ -80,7 +114,23 @@ export function pendingMatches(pending, {tabId, frameId, url, now = Date.now()})
   if (!(pending.expires > now)) return false;
   let host;
   try { host = new URL(url).hostname.toLowerCase(); } catch (e) { return false; }
-  return host === pending.host;
+  return host === pending.host && isLoginPath(url);
+}
+
+// A Salesforce identity check (passkey, code …), on any login host.
+export function isIdentityPage(url) {
+  let u;
+  try { u = new URL(url); } catch (e) { return false; }
+  return u.protocol === "https:" && isLoginHost(u.hostname) && u.pathname.startsWith("/_ui/identity/");
+}
+
+// After the username, Salesforce may ask for a passkey, usually on the org's
+// My Domain. An identity page never gets the credentials; SaralForce may only
+// press "Log in with a password" on it, which leads back to the login page.
+export function pendingGuides(pending, {tabId, frameId, url, now = Date.now()}) {
+  if (!pending || pending.tabId !== tabId || frameId !== 0) return false;
+  if (!(pending.expires > now)) return false;
+  return isIdentityPage(url);
 }
 
 // ── Crypto ─────────────────────────────────────────────────────────────
@@ -132,8 +182,8 @@ export async function decrypt(key, blob) {
   return dec.decode(pt);
 }
 
-export function pinError(pin) {
-  return String(pin || "").length < MIN_PIN ? `The PIN needs at least ${MIN_PIN} characters.` : null;
+export function pinError(pin, min = MIN_PIN) {
+  return String(pin || "").length < min ? `The PIN needs at least ${min} characters.` : null;
 }
 
 // New, empty vault for this PIN. → {vault, key}
@@ -157,6 +207,16 @@ export async function unlockVault(vault, pin) {
 }
 
 // The org list without password blobs, for the UI.
+// A stored vault this code can read. Anything else is kept untouched (never
+// treated as "not set up"), so a bad read can't lead to a new PIN set-up
+// overwriting saved logins.
+export function isVaultShape(v) {
+  const blob = b => !!b && typeof b.iv === "string" && typeof b.ct === "string";
+  return !!v && typeof v === "object" && v.v === 1 && typeof v.salt === "string" && blob(v.check) &&
+    Array.isArray(v.orgs) && v.orgs.every(o => o && typeof o.id === "string" && typeof o.name === "string" &&
+      typeof o.username === "string" && blob(o.pw));
+}
+
 export function publicOrgs(vault) {
   return ((vault && vault.orgs) || []).map(o => ({
     id: o.id, name: o.name, env: o.env, customUrl: o.customUrl || "", username: o.username,
@@ -233,11 +293,35 @@ export function envFromLoginHost(host) {
   return null;
 }
 
-// The saved org for this username on this login host, if any.
+// The saved org for this username on this login host, if any. A user of an org
+// can log in on its My Domain or on login/test.salesforce.com: same login.
 export function findSavedLogin(orgs, {username, host}) {
   const u = String(username || "").trim().toLowerCase();
   const h = String(host || "").toLowerCase();
-  return (orgs || []).find(o => o.username.trim().toLowerCase() === u && loginHostOf(o) === h) || null;
+  const mine = (orgs || []).filter(o => o.username.trim().toLowerCase() === u);
+  return mine.find(o => loginHostOf(o) === h) || mine.find(o => {
+    const saved = loginHostOf(o) || "";
+    return (GENERIC_LOGIN_HOST.test(saved) || GENERIC_LOGIN_HOST.test(h)) && isLoginHost(h) && isSandboxHost(saved) === isSandboxHost(h);
+  }) || null;
+}
+
+// The login page was skipped: the tab is on an ordinary page of a signed-in
+// org instead. (/secur/ and /_ui/ pages can still be part of a login.)
+export function landedSignedIn(pending, {tabId, frameId, url}) {
+  if (!pending || pending.tabId !== tabId || frameId !== 0) return false;
+  let u;
+  try { u = new URL(url); } catch (e) { return false; }
+  if (u.protocol !== "https:" || GENERIC_LOGIN_HOST.test(u.hostname)) return false;
+  return !isLoginPath(url) && !/^\/(secur|_ui)\//.test(u.pathname);
+}
+
+// The signed-in hosts ([{orgId, host}]) that could be this saved org. Who is
+// signed in there still has to be checked.
+export function sessionCandidates(org, sessions) {
+  const saved = loginHostOf(org);
+  if (!saved) return [];
+  return (sessions || []).map(s => s.host).filter(host => isLoginHost(host) && !GENERIC_LOGIN_HOST.test(host) &&
+    (GENERIC_LOGIN_HOST.test(saved) ? isSandboxHost(host) === isSandboxHost(saved) : host === saved));
 }
 
 // A unique default name for a newly captured login.
@@ -279,4 +363,17 @@ export async function captureOffer(vault, capture, {never = [], decryptSaved = a
 
 export function neverKey({username, host}) {
   return `${String(username).trim().toLowerCase()}@${String(host).toLowerCase()}`;
+}
+
+// ── Passkey prompt during a SaralForce login ───────────────────────────
+// Salesforce's password step may first ask the browser for a passkey, which
+// opens a native dialog SaralForce can't answer. While SaralForce is logging
+// in, that request is declined (like pressing Cancel) so the page falls back
+// to the password. Kept in sync with addon/login-passkey.js, which runs in the
+// page and cannot import.
+export const AUTOLOGIN_MARK = "sfoc-autologin";
+
+export function shouldDeclinePasskey(options, {windowName = "", attr = null} = {}) {
+  const webauthn = !!(options && options.publicKey);
+  return webauthn && (windowName === AUTOLOGIN_MARK || attr === "1");
 }

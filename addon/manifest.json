@@ -1,8 +1,8 @@
 {
   "name": "SaralForce",
   "description": "AI-powered Salesforce toolkit: Smart SOQL, Apex runner, deploy & rollback, metadata, custom objects, CSV import/export, org info",
-  "version": "2.4.6",
-  "version_name": "2.4.6",
+  "version": "2.4.7",
+  "version_name": "2.4.7",
   "icons": {
     "16": "icon16.png",
     "32": "icon32.png",
@@ -10,7 +10,8 @@
     "128": "icon128.png"
   },
   "action": {
-    "default_title": "Open SaralForce (Ctrl+Shift+S)",
+    "default_title": "SaralForce: org logins here, toolkit on Salesforce pages (Ctrl+Shift+S)",
+    "default_popup": "popup.html",
     "default_icon": {
       "16": "icon16.png",
       "32": "icon32.png",
@@ -18,7 +19,7 @@
       "128": "icon128.png"
     }
   },
-  "minimum_chrome_version": "102",
+  "minimum_chrome_version": "111",
   "permissions": [
     "cookies",
     "storage"
@@ -43,6 +44,21 @@
     "https://*/*"
   ],
   "content_scripts": [
+    {
+      "matches": [
+        "https://login.salesforce.com/*",
+        "https://test.salesforce.com/*",
+        "https://*.my.salesforce.com/*",
+        "https://*.my.salesforce.mil/*",
+        "https://*.my.sfcrmproducts.cn/*"
+      ],
+      "js": [
+        "login-passkey.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": false
+    },
     {
       "matches": [
         "https://*.salesforce.com/*",
@@ -108,7 +124,8 @@
     },
     {
       "resources": [
-        "org-logins.html"
+        "org-logins.html",
+        "mascot-mini.webp"
       ],
       "matches": [
         "https://login.salesforce.com/*",
