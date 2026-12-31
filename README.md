@@ -708,6 +708,13 @@ Picklists can also use an org **global value set**, or depend on a **controlling
   per org; saved passwords still work as before
 - **No "No active session" pop-up** on a Salesforce login page: the SaralForce icon opens Org
   Logins there, including on the "Welcome back" account chooser
+- **Safer imports** — decimal commas (`12,5`) and malformed rows are reported instead of being saved wrong, an
+  import keeps running while you use other tools, and rows caught in a broken connection show as "Outcome unknown"
+- **Full Bulk exports** — Bulk API 2.0 exports return every row, and an exported file can be imported back unchanged
+- **Sandbox backups survive a refresh** — backups taken before a refresh are still listed and can be restored
+- **Safer deploys and restores** — the overwrite check covers changes made since the compare started, restoring a
+  snapshot never deletes what it couldn't save, and Compare now covers standard picklists such as Industry
+- **Claude Opus 5.6 and Sonnet 5.6**, and an updated privacy policy
 
 ### v2.4.7
 - **🔑 Org Logins** — save up to 10 Salesforce logins (Production, Sandbox or My Domain) on this computer, encrypted
