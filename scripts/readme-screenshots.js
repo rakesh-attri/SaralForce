@@ -98,6 +98,21 @@ const SHOTS = {
     await wait(page, 1500);
     await click(page, "Auto-suggest", 1500);
   },
+  "import-undo": async (page) => {
+    await fetch(`${BASE_URL}/services/mock-import?reset=1`);
+    await tab(page, "import");
+    await page.locator("select").filter({has: page.locator("option[value=upsert]")}).selectOption("update");
+    await setTextarea(page, "textarea", "Id,Name,Industry\n001dN00000Undo1AAA,Acme Corp,Technology\n001dN00000Undo2AAA,Globex,Energy\n001dN00000Undo3AAA,Initech,Retail");
+    await click(page, "Load pasted CSV", 800);
+    await page.locator("input[placeholder^='Account / IT_Asset']").fill("Account");
+    await wait(page, 1500);
+    await click(page, "Auto-suggest", 800);
+    await page.click("[data-testid=dm-import-run]");
+    await page.waitForSelector("[data-testid=dm-import-result]", {timeout: 15000});
+    await wait(page, 1500);
+    await click(page, "Undo this import", 1500);
+    await show(page, "[data-testid=dm-import-result]", 60);
+  },
   "api-explorer": async (page) => { await tab(page, "api"); await click(page, "Describe Account", 500); await click(page, "Send", 2500); },
   "logs-ai": async (page) => {
     await tab(page, "logs");
@@ -144,6 +159,19 @@ const SHOTS = {
   "access-approvals": async (page) => { await tab(page, "access"); await click(page, "Approvals", 3500); },
   "metadata-apex": async (page) => { await metadataItem(page, null); },
   "metadata-flow": async (page) => { await metadataItem(page, "Flows"); },
+  "flow-scan": async (page) => {
+    await tab(page, "metadata");
+    await click(page, "Flows", 1500);
+    await click(page, /^Scan · /, 3000);
+    await page.locator(".md-scan-name", {hasText: "Renewal Reminders"}).click();
+    await wait(page, 400);
+    await show(page, ".md-top", 10);
+  },
+  "palette": async (page) => {
+    await page.keyboard.press("Control+k");
+    await page.locator(".cmdk-input").fill("acc");
+    await wait(page, 1200);
+  },
   "metadata-lwc": async (page) => { await metadataItem(page, "LWC"); },
   "metadata-validation": async (page) => { await metadataItem(page, "Validation Rules"); },
   "metadata-cmdt": async (page) => { await metadataItem(page, "Custom Metadata"); },

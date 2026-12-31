@@ -8,6 +8,26 @@
 const CALL_MS = 700;
 const JOB_MS = 8000;
 const jobs = new Map();
+// Records written here, by Id, so an undo can be tried: a record never seen
+// before reads as "Old <field>". GET /services/mock-import?edit=<Id> changes one, ?reset=1 forgets all.
+const saved = new Map();
+let stamp = 0;
+const nextStamp = () => new Date(Date.UTC(2026, 11, 31, 10, 0, ++stamp)).toISOString().replace("Z", "+0000");
+function recordOf(id) {
+  if (!saved.has(id)) saved.set(id, {Id: id, SystemModstamp: nextStamp()});
+  return saved.get(id);
+}
+function write(id, values) {
+  const {attributes, ...rest} = values;
+  void attributes;
+  // A parent found by its external Id sets the lookup: {Account: {ERP_Id__c: "A1"}}.
+  for (const [k, v] of Object.entries(rest)) {
+    if (!v || typeof v !== "object") continue;
+    delete rest[k];
+    rest[k.endsWith("__r") ? k.replace(/r$/, "c") : k + "Id"] = `found by ${Object.values(v).pop()}`;
+  }
+  Object.assign(recordOf(id), rest, {Id: id, SystemModstamp: nextStamp()});
+}
 const received = {collections: 0, records: 0, jobs: 0}; // GET /services/mock-import
 let seq = 0;
 const newId = prefix => prefix + String(++seq).padStart(15, "0");
@@ -37,7 +57,22 @@ function jobState(job) {
 // True when the request was one of ours.
 export function importRest(req, res, url, json) {
   const p = url.pathname;
-  if (p === "/services/mock-import") { json(res, 200, received); return true; }
+  if (p === "/services/mock-import") {
+    if (url.searchParams.get("reset")) saved.clear();
+    const edit = url.searchParams.get("edit");
+    if (edit) write(edit, {Name: "Edited later", Industry: "Edited later"});
+    json(res, 200, {...received, saved: [...saved.values()].filter(Boolean)});
+    return true;
+  }
+  const read = /\/composite\/sobjects\/(\w+)\/?$/.exec(p);
+  if (read && req.method === "POST") {
+    body(req, text => {
+      const {ids, fields} = JSON.parse(text);
+      json(res, 200, ids.map(id => (recordOf(id) === null ? null : {attributes: {type: read[1]},
+        ...Object.fromEntries(fields.map(f => [f, f in saved.get(id) ? saved.get(id)[f] : `Old ${f}`]))})));
+    });
+    return true;
+  }
   if (/\/composite\/sobjects(\/|$)/.test(p) && req.method !== "GET") {
     body(req, text => {
       const records = req.method === "DELETE" ? (url.searchParams.get("ids") || "").split(",").map(Id => ({Id})) : JSON.parse(text).records;
@@ -45,9 +80,13 @@ export function importRest(req, res, url, json) {
       received.records += records.length;
       setTimeout(() => {
         if (records.some(r => /DROP/.test(r.Name || ""))) { req.socket.destroy(); return; }
-        json(res, 200, records.map(r => /REJECT/.test(r.Name || "")
-          ? {success: false, errors: [{statusCode: "FIELD_CUSTOM_VALIDATION_EXCEPTION", message: "Mock rule: this name is not allowed", fields: ["Name"]}]}
-          : {id: r.Id || newId("001"), success: true, errors: []}));
+        json(res, 200, records.map(r => {
+          if (/REJECT/.test(r.Name || "")) return {success: false, errors: [{statusCode: "FIELD_CUSTOM_VALIDATION_EXCEPTION", message: "Mock rule: this name is not allowed", fields: ["Name"]}]};
+          const id = r.Id || newId("001");
+          if (req.method === "DELETE") saved.set(id, null);
+          else write(id, r);
+          return {id, success: true, errors: []};
+        }));
       }, CALL_MS);
     });
     return true;

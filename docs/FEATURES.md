@@ -40,7 +40,8 @@ what you can **change**, how to do it, and where the limits are.
 |---|---|
 | **Launcher button** | A floating SaralForce button on every Salesforce page opens the side panel. A one-time tip points it out on your first visit. **Drag it** anywhere if it covers something on the page: it stays there on every Salesforce tab, and **right-click** puts it back on the right edge. |
 | **Two-row tool bar** | Top row = Records, SOQL, Run-Apex, Export, Import, API Explorer, Logs, Users, Code Coverage. Bottom row = Access, Metadata, OmniStudio, Org Info, App Tab Manager, SandShift. Each row stays on one line; tabs tighten as the panel narrows. A glass divider separates them; nothing scrolls sideways. |
-| **Header buttons** | **AI Object Builder ⇄ Inspector** switch · **Show / Hide API Names** · **Theme** (System → Light → Dark) · **?** Help menu · user initials. |
+| **Header buttons** | **AI Object Builder ⇄ Inspector** switch · **Show / Hide API Names** · 🔍 **Jump to anything** · **Theme** (System → Light → Dark) · **?** Help menu · user initials. |
+| **Jump to anything** (Ctrl+K, ⌘K on a Mac) | With the panel in focus, type a few letters to open a **tool** (or a kind of metadata, or an AI builder), an **object** (in Records, as a SOQL query, or in Object Manager), a **record** found by name (accounts, contacts, leads, opportunities, cases, users and your recent custom objects), or one of about 60 **Setup pages**. Paste a record Id to open that record; **Shift+Enter** on a record shows all its fields. Empty, it lists what you used last. |
 | **Show API Names** 👁 | Adds each field's API name next to its label on the Salesforce record page behind the panel. The button changes to *Hide API Names* only once names are actually showing. |
 | **Help menu (?)** | Take the tour · Tour this tool · What's new · Open Settings · **Help** (opens the GitHub issues page). |
 | **Guided tours** | Welcome tour on first open (tools don't pop up their own tips; use **? → Tour this tool**), an Object Builder tour, a Settings tour after install, and a "What's new" card after each update. Replay any time from **?**. |
@@ -183,6 +184,7 @@ A query workbench with an editor, field explorer and results grid.
 | ✏️ Operations | **Insert, Update, Upsert, Delete** 🔒 (deletes always confirm). |
 | Load a CSV | Drag & drop, choose a file, or paste. CSV settings (delimiter, line endings). A malformed file (a stray quote inside an unquoted value, or a row with more cells than the header) is not loaded; the row numbers are shown. |
 | Field mapping | Auto-suggested, editable, **saveable templates**; External ID for upserts. The import does not start while a column is mapped to an unknown field or two columns are mapped to one field; the columns are named. |
+| Lookups by external Id | **Find by** on a mapped lookup: match the parent by an external Id (or another field Salesforce can find records by) instead of its Salesforce Id, e.g. Contacts to Accounts by ERP number. A column headed `Account.ERP_Id__c` maps itself. Salesforce finds the parent, in both the Data API and Bulk API; a value it can't find fails that row. Lookups that can point at several objects are written `Lead:Who.Ref__c`. |
 | Numbers | `1234.56` or `1,234.56`. A comma is only accepted as a thousands separator: rows with `12,5` or `1.234,56` are a **Validate Data** error and are never sent, even without validating. |
 | **Validate Data** | Checks the file before sending; **Download error CSV**. |
 | Duplicate check | Optional run before importing. |
@@ -191,6 +193,7 @@ A query workbench with an editor, field explorer and results grid.
 | Closing the panel | A **Bulk** job runs in Salesforce: close the panel, open Import again later in this browser and it is followed again by its job id. A **Data API** import (and a Bulk upload) needs the panel open: you are warned before closing, and on return Import says what was saved, which rows have an unknown outcome and what was not sent. |
 | Result files | Success / Failed / Unprocessed files pulled from Salesforce (also when a job ends as Failed), with real record Ids for upserts, plus **records not sent**. If a file cannot be fetched, the counts come from the job and **Get result files** tries again. |
 | **Outcome unknown** | If the connection breaks or times out during a Data API call, Salesforce may have saved those rows. They are not called failed: the import stops, and they are listed in their own file so you can check them in Salesforce before importing again. |
+| ✏️ **Undo an import** | **Keep an undo copy** (on by default) copies the old values of the records an insert, update or upsert will change, before anything is sent; if that fails, nothing is imported. **Undo…** shows what it would do first: created records are deleted (to the Recycle Bin), changed records get their old values back in the fields the import changed. Records changed again since are left alone unless you tick them. The last 5 imports per org, for 7 days, up to 50,000 rows (upsert: 10,000), kept in this browser and not encrypted; **Forget** deletes a copy. Triggers and flows run again on undo; emails and records made by automation are not taken back. Deletes have no undo here: use the Recycle Bin. |
 
 ---
 
@@ -416,6 +419,8 @@ default) · handlers and registered events · controller actions · child compon
 | **Steps** | **Start** card (what starts it: object, created/updated/deleted, before/after save, entry conditions, schedule) then every element **in order**, numbered, with plain-words details (what it reads, sets, updates, which action) and **where each decision branch goes**. Unconnected elements listed separately. |
 | Versions | Switch between versions (active one marked ●). |
 | Outline · Metadata JSON | A text outline, or the raw flow metadata. |
+| 🔍 **Flow Scanner** | **Scan** checks every active flow (or all) with fixed rules, no AI: Get Records, saves, actions or subflows inside a loop, updates or deletes without conditions, Get Records without conditions, no fault path, hard-coded record Ids and org addresses, running without sharing, a second save of the record that started the flow, Process Builder processes, old API versions, elements that never run. Worst first, filter by problem, **Download CSV**. One API call per flow; managed flows that hide their content are listed as not checked. It goes on while you use other tools. |
+| **Check** (per flow) | The same findings for one flow and version, with why each matters and how to fix it. ✨ **How to fix these** sends the flow's outline and the findings to your AI provider and returns the steps for that flow. Nothing is changed. |
 
 ### 13.8 Validation rules ✏️ ✨
 

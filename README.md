@@ -94,7 +94,8 @@ Legend: 👁 read-only · ✏️ changes the org · ✨ uses AI · 🔒 asks for
   something: it stays there on every Salesforce tab, and right-click puts it back on the right edge.
 - **Two-row tool bar**: data and code tools on top, admin tools below; nothing scrolls sideways.
 - **Header**: switch between AI Object Builder and Inspector, Show / Hide API Names on the record
-  page, Theme (System, Light, Dark) and the **?** menu with tours, What's new, AI usage and Help.
+  page, 🔍 jump to anything, Theme (System, Light, Dark) and the **?** menu with tours, What's new, AI usage and Help.
+- **Ctrl+K** (⌘K on a Mac): type a few letters to jump to any tool, object, record or Setup page.
 - **Remembers your place**: last tool, queries, filters and results survive closing the panel;
   messages and progress bars scroll into view when they appear.
 
@@ -225,10 +226,14 @@ Details → [docs/FEATURES.md#6-export](docs/FEATURES.md#6-export)
 ### Import
 
 - ✏️ **Insert, Update, Upsert, Delete** 🔒 from a dropped, chosen or pasted CSV.
-- **Field mapping** with suggestions, saveable templates and External IDs for upserts.
+- **Field mapping** with suggestions, saveable templates and External IDs for upserts. Lookups can
+  be matched by the parent's external Id instead of its Salesforce Id.
 - **Validate Data** before sending, with an error CSV, and an optional duplicate check.
 - **Data API** (200 records per call, live progress, Stop) or **Bulk API 2.0** (live job
   tracking, Cancel Job); success, failed and unprocessed result files from Salesforce.
+
+- **↩ Undo an import**: puts the old values back and deletes the records it created, for 7 days;
+  records changed since are left alone unless you say otherwise.
 
 <img src="docs/screenshots/import.png" alt="Import workbench with CSV field mapping and validation" width="720">
 
@@ -367,10 +372,14 @@ Pick a kind from the chips at the top (each shows a count); **＋ New …** crea
   calls, child components and a **Bundle** file tree.
 - **Flows**: what starts it, then every step in order with where each decision branch goes;
   versions, outline and raw metadata.
+- **🔍 Flow Scanner**: queries and saves in loops, missing fault paths, hard-coded Ids, old
+  versions and more, across every flow, with how to fix each (✨ writes the steps).
 
 <img src="docs/screenshots/metadata-apex.png" alt="Metadata Apex class overview with counters and a method table" width="720">
 
 <img src="docs/screenshots/metadata-lwc.png" alt="Lightning Web Component overview with targets, public properties and bundle files" width="720">
+
+<img src="docs/screenshots/flow-scan.png" alt="Flow Scanner results: problems found in every flow, worst first, with why each matters and how to fix it" width="720">
 
 <img src="docs/screenshots/metadata-flow.png" alt="Flow steps in plain words, from the start conditions through each decision branch" width="720">
 
@@ -700,6 +709,14 @@ Picklists can also use an org **global value set**, or depend on a **controlling
 **history tracking** and **help text**.
 
 ## What's New
+
+### v2.4.9
+- **↩ Undo an import** — one click puts the old values back and deletes the records an insert, update or upsert
+  created. Records someone changed since are left alone unless you say otherwise. Kept for 7 days in this browser
+- **🔍 Flow Scanner** (Metadata → Flows) — checks every flow for queries and saves in loops, missing fault paths,
+  hard-coded Ids, old versions and more, with how to fix each; ✨ writes the steps for your flow
+- **⌨️ Ctrl+K** — jump to any tool, object, record or Setup page from the panel
+- **Import lookups by external Id** — match Contacts to Accounts by your ERP number instead of a Salesforce Id
 
 ### v2.4.8
 - **🔑 Sign in with Salesforce — no passkey next time** — connect an Org Login once (the one

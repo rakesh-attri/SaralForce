@@ -5,7 +5,7 @@ import {toCsv, downloadText} from "../shared/csv.js";
 import {ffIsSfId, openRecordInSf} from "../shared/record-links.js";
 import {kickSfTzFetch, useSfTimeZoneTick, ffFmtRelative, fmtSfCell} from "../shared/format.js";
 import {sadTypeGlyph, sadInfoCell, FriendlyError} from "../shared/ui.js";
-import {useFfSession} from "../shared/session-state.js";
+import {ffGetSession, ffSetSession, useFfSession} from "../shared/session-state.js";
 import {ffApiPath, ffAutoApi, ffApiModeOf, ffDescribeObject} from "../shared/describe.js";
 import {RelatedPanel, HistoryPanel} from "../shared/record-nav-ui.js";
 import {isInspectorTab} from "../shared/inspector-tab.js";
@@ -726,7 +726,10 @@ function RecordsTab() {
     try {
       // New-tab inspector boots (VIEW R/O) carry the opener page's record
       // in the URL — that tab has no content-script parent to ask.
-      let rec = fromUrl || inTab ? urlPageRec() : null;
+      // A jump from the command palette names the record or object itself.
+      const jump = fromUrl ? ffGetSession("records", "openRecord") : null;
+      if (jump) ffSetSession("records", "openRecord", null);
+      let rec = jump || (fromUrl || inTab ? urlPageRec() : null);
       if (!rec && !inTab) rec = await queryPageRec();
       const prev = pageRecRef.current;
       // A different page: close the record popup left from the old one.

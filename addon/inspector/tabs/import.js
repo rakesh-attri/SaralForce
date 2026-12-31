@@ -5,6 +5,10 @@ import {confirmDialog} from "../../ui/confirm.js";
 import {downloadText, parseCsvEx, toCsvEx} from "../shared/csv.js";
 import {ffSuggestFieldMap, ffValidateImport, ffMappingProblems, ffPrepareRows, ffCollectionsChunkSize} from "../shared/import-map.js";
 import {ffRunSummary} from "../shared/import-run.js";
+import {isRelatedKey, relatedTargets} from "../shared/import-related.js";
+import {undoSpec, undoUnavailable, UNDO_LIMITS} from "../shared/import-undo.js";
+import {loadRelated, lookupOf, MatchBy} from "./import-related-ui.js";
+import {UndoCard, UndoPlan, UndoThisButton} from "./import-undo-ui.js";
 import {importRuns, importNeedsPanel, useImportRun} from "./import-state.js";
 import {useSfTimeZoneTick, fmtDateTime, fmtNum} from "../shared/format.js";
 import {ffIcon, FF_I_CLOCK, FF_I_BOOKMARK, FF_I_DOC, FF_I_ZAP} from "../shared/icons.js";
@@ -26,7 +30,7 @@ const FF_IMPORT_OPS = [
   {id: "delete", label: "Delete", destructive: true, recoverable: true},
   {id: "hardDelete", label: "Hard Delete", destructive: true, recoverable: false}
 ];
-const opLabel = id => (FF_IMPORT_OPS.find(o => o.id === id) || {}).label || id;
+const opLabel = id => (id === "undo" ? "Undo import" : (FF_IMPORT_OPS.find(o => o.id === id) || {}).label || id);
 
 const RESULT_FILES = [
   {key: "success", name: "successful-records.csv", label: "successful records"},
@@ -53,6 +57,8 @@ function ImportTab() {
   const [ignoreBlanks, setIgnoreBlanks] = useFfSession("import", "ignoreBlanks", true);
   const [autoTrim, setAutoTrim] = useFfSession("import", "autoTrim", true);
   const [allowPartial, setAllowPartial] = useFfSession("import", "allowPartial", true);
+  const [keepUndo, setKeepUndo] = useFfSession("import", "keepUndo", true);
+  const [undoId, setUndoId] = React.useState(null); // the undo plan on screen
 
   // ── Data (center) ───────────────────────────────────────────
   const [csvText, setCsvText] =useFfSession("import", "csvText", "");
@@ -92,9 +98,12 @@ function ImportTab() {
   };
 
   const opDef = FF_IMPORT_OPS.find(o => o.id === operation) || FF_IMPORT_OPS[0];
-  const fieldByName = {};
-  if (meta && meta.fields) for (const f of meta.fields) fieldByName[f.name] = f;
   const fields = meta && meta.fields ? meta.fields : [];
+  // Mapped targets like Account.External_Id__c: {fields, problems}, checked
+  // against the parent object.
+  const [related, setRelated] = React.useState({fields: [], problems: {}});
+  const fieldByName = {};
+  for (const f of [...fields, ...related.fields]) fieldByName[f.name] = f;
 
   // External-ID candidates: describe fields flagged externalId/idLookup,
   // falling back to any Id-candidate list when the describe lacks flags.
@@ -136,6 +145,8 @@ function ImportTab() {
         defaultedOnCreate: !!f.defaultedOnCreate,
         externalId: !!f.externalId,
         idLookup: !!f.idLookup,
+        relationshipName: f.relationshipName || "",
+        referenceTo: f.referenceTo || [],
         picklistValues: f.picklistValues || []
       }));
       const m = {name: d.name, label: d.label, fields: fieldList};
@@ -161,6 +172,42 @@ function ImportTab() {
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [objectApi]);
+
+  // Related targets of the mapping, whichever way they got there (picked,
+  // typed, a template or a saved import).
+  const relatedKeys = Object.values(fieldMap).filter(isRelatedKey).sort().join("\n");
+  React.useEffect(() => {
+    let stale = false;
+    if (!relatedKeys || !fields.length) { setRelated({fields: [], problems: {}}); return undefined; }
+    loadRelated(relatedKeys.split("\n"), fields).then(r => {
+      if (stale) return;
+      setRelated(r);
+      if (Object.keys(r.renamed).length) setFieldMap(prev => Object.fromEntries(Object.entries(prev).map(([c, fa]) => [c, r.renamed[fa] || fa])));
+    });
+    return () => { stale = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [relatedKeys, meta]);
+
+  // A header that already names a related external Id (Account.ERP_Id__c, as
+  // Data Loader and Bulk API write it) maps itself, like exact field names do.
+  const mapRelatedHeaders = async (cols, objectFields) => {
+    const found = await loadRelated(cols, objectFields);
+    const known = new Set(found.fields.map(f => f.name));
+    return Object.fromEntries(cols.map(c => [c, found.renamed[c] || c]).filter(([, fa]) => known.has(fa)));
+  };
+  React.useEffect(() => {
+    let stale = false;
+    const cols = headers.filter(c => isRelatedKey(c) && !fieldMap[c]);
+    if (!cols.length || !fields.length) return undefined;
+    mapRelatedHeaders(cols, fields).then(hits => {
+      if (!stale && Object.keys(hits).length) setFieldMap(prev => ({...prev, ...Object.fromEntries(Object.entries(hits).filter(([c]) => !prev[c]))}));
+    });
+    return () => { stale = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [headers, meta]);
+
+  // The fields of m plus the related ones this mapping uses.
+  const withRelated = async (m) => [...m.fields, ...(await loadRelated(headers.map(c => fieldMap[c]).filter(Boolean), m.fields)).fields];
 
   // ── CSV ingest (file + paste share one loader) ──────────────
   // extra.reparse: same text parsed again after a CSV setting changed (keeps
@@ -263,6 +310,7 @@ function ImportTab() {
     const m = meta || await describeObject(objectApi);
     if (!m) { setError("Set an object first (auto-describe runs on selection)."); return; }
     const suggested = ffSuggestFieldMap(headers, m.fields);
+    Object.assign(suggested, await mapRelatedHeaders(headers.filter(c => isRelatedKey(c) && !suggested[c]), m.fields));
     setFieldMap(suggested);
     const hitCount = Object.values(suggested).filter(Boolean).length;
     setNote(`Suggested ${hitCount} of ${headers.length} column(s).`);
@@ -279,18 +327,21 @@ function ImportTab() {
   const duplicateTargets = React.useMemo(() => {
     const counts = {};
     for (const col of headers) {
-      const fa = fieldMap[col];
-      if (fa) counts[fa] = (counts[fa] || 0) + 1;
+      const f = fieldByName[fieldMap[col]];
+      const sets = f && f.related ? f.related.lookup : fieldMap[col];
+      if (sets) counts[sets] = (counts[sets] || 0) + 1;
     }
     return counts;
-  }, [fieldMap, headers]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fieldMap, headers, related]);
 
   const mappingStatus = (col) => {
     const fa = fieldMap[col];
     if (!fa) return {kind: "warn", text: "Unmapped"};
     const f = fieldByName[fa];
+    if (!f && isRelatedKey(fa)) return related.problems[fa] ? {kind: "error", text: related.problems[fa]} : {kind: "warn", text: "Checking…"};
     if (!f) return {kind: "error", text: "Unknown field"};
-    if (duplicateTargets[fa] > 1) return {kind: "error", text: "Duplicate mapping"};
+    if (duplicateTargets[f.related ? f.related.lookup : fa] > 1) return {kind: "error", text: "Duplicate mapping"};
     if (operation === "insert" && f.createable === false) {
       return {kind: "error", text: "Not createable"};
     }
@@ -299,6 +350,7 @@ function ImportTab() {
       return {kind: "warn", text: "Not updateable (read-only)"};
     }
     if (f.calculated) return {kind: "warn", text: "Formula field (read-only)"};
+    if (f.related) return {kind: "ok", text: `Finds the ${f.related.parent}`};
     return {kind: "ok", text: (f.type || "field") + (f.custom ? " · custom" : "")};
   };
 
@@ -344,7 +396,7 @@ function ImportTab() {
     const m = await currentMeta();
     if (!m) { setError("Set a target object first."); return; }
     const v = ffValidateImport({
-      headers, records, fieldMap, fields: m.fields,
+      headers, records, fieldMap, fields: await withRelated(m),
       operation, externalId
     });
     setValidation(v);
@@ -428,9 +480,10 @@ function ImportTab() {
     if (operation === "hardDelete" && !hardDeleteSupported) return stop("Hard Delete requires Bulk API 2.0 (switch the API selector)");
     const m = await currentMeta();
     if (!m) return null; // describeObject showed why
-    const problems = ffMappingProblems({headers, fieldMap, fields: m.fields});
+    const allFields = await withRelated(m);
+    const problems = ffMappingProblems({headers, fieldMap, fields: allFields});
     if (problems.length) return stop("Fix the field mapping before importing. " + problems.join(" "));
-    const prepared = ffPrepareRows({records, fieldMap, fields: m.fields, operation, externalId, autoTrim, ignoreBlanks});
+    const prepared = ffPrepareRows({records, fieldMap, fields: allFields, operation, externalId, autoTrim, ignoreBlanks, mode: apiMode});
     let {rows} = prepared;
     const {blocked} = prepared;
     if (!rows.length && !blocked.length) return stop("No mappable rows — map at least one column to a field");
@@ -445,10 +498,11 @@ function ImportTab() {
       rows = rows.filter(r => r.idVal);
       if (!rows.length) return stop("No row has an Id — map the Id column first.");
     }
+    const targets = [...new Set(headers.map(col => fieldMap[col]).filter(Boolean))];
     return {
       mode: apiMode, operation, object: objectApi.trim(), externalId, batchSize, allowPartial, lineEnding: csvLineEnding,
-      fileName: fileName || "pasted.csv", headers, records, rows, blocked,
-      targets: [...new Set(headers.map(col => fieldMap[col]).filter(Boolean))]
+      fileName: fileName || "pasted.csv", headers, records, rows, blocked, targets, related: relatedTargets(targets, allFields),
+      undo: keepUndo && !undoUnavailable(operation, rows.length) ? undoSpec({targets, fields: allFields, externalId, operation}) : null
     };
   };
 
@@ -475,7 +529,9 @@ function ImportTab() {
     if (isProd && operation !== "insert") {
       return confirmDialog({
         title: `${opDef.label} in production?`,
-        message: `This will ${opDef.label.toLowerCase()} ${what}${where}. There is no undo.`,
+        message: `This will ${opDef.label.toLowerCase()} ${what}${where}. ` +
+          (spec.undo ? "The old values are copied first, so you can undo it afterwards."
+            : `No undo copy is kept${keepUndo ? ` (more than ${fmtNum(UNDO_LIMITS[operation])} rows)` : ""}: this can't be undone.`),
         confirmLabel: opDef.label, danger: true
       });
     }
@@ -561,8 +617,10 @@ function ImportTab() {
   ];
 
   const running = !!run && run.status === "running";
-  const runProgressText = !running ? "" : run.mode === "data"
-    ? `Importing… ${fmtNum(run.progress.done)}/${fmtNum(run.progress.total)}`
+  const runProgressText = !running ? "" : run.phase === "copying"
+    ? `Keeping an undo copy…${run.copied ? ` ${fmtNum(run.copied.done)}/${fmtNum(run.copied.total)}` : ""}`
+    : run.mode === "data"
+    ? `${run.undoOf ? "Undoing" : "Importing"}… ${fmtNum(run.progress.done)}/${fmtNum(run.progress.total)}`
     : {creating: "Creating the Bulk job…", uploading: "Uploading to Salesforce…", results: "Getting the results…"}[run.phase] ||
       `Bulk job running…${run.job && run.job.processed ? ` ${fmtNum(run.job.processed)}/${fmtNum(run.sent)}` : ""}`;
   // Bulk files hold a header line even when no row is in them.
@@ -728,7 +786,14 @@ function ImportTab() {
             apiMode === "bulk"
               ? "Not used by Bulk API 2.0: a Bulk job always saves the rows that succeed."
               : "All-or-nothing per call (up to 200 rows), not for the whole file: " +
-                "calls completed before a failure stay saved.")
+                "calls completed before a failure stay saved."),
+          !opDef.destructive && h("label", {className: "sq3-check",
+            title: "Copies the old values of the records this import changes, and notes the Ids of those it creates, " +
+              "so you can undo it for 7 days. The copy stays in this browser and is not encrypted."},
+            h("input", {type: "checkbox", checked: keepUndo, onChange: e => setKeepUndo(e.target.checked)}),
+            h("span", null, "Keep an undo copy")),
+          !opDef.destructive && keepUndo && records.length > 0 && undoUnavailable(operation, records.length) &&
+            h("span", {className: "insp-meta"}, undoUnavailable(operation, records.length))
         )
       ),
 
@@ -822,7 +887,8 @@ function ImportTab() {
                     className: "insp-chip-x",
                     title: "Clear mapping",
                     onClick: () => clearMapping(col)
-                  }, "×")),
+                  }, "×"),
+                  lookupOf(fa, fields) && h(MatchBy, {lookup: lookupOf(fa, fields), column: col, value: fa, onChange: v => setMapping(col, v)})),
                 h("span", {className: statusPill(st.kind), title: st.text}, st.text)
               );
             })
@@ -962,8 +1028,10 @@ function ImportTab() {
             run.status === "lost" && h("button", {className: "btn btn-primary btn-sm", onClick: () => importRuns.checkAgain()}, "Check the job again"),
             canRefetch && h("button", {className: "btn btn-secondary btn-sm", disabled: jobBusy,
               onClick: () => jobAction(() => importRuns.refetchFiles())}, jobBusy ? "Fetching…" : "Get result files"),
+            run.undo && run.status !== "lost" && h(UndoThisButton, {run, openId: undoId, onOpen: setUndoId}),
             h("button", {className: "btn btn-secondary btn-sm", onClick: () => { setJobError(null); importRuns.dismiss(); }},
-              run.status === "lost" ? "Stop watching" : "Dismiss")))
+              run.status === "lost" ? "Stop watching" : "Dismiss"))),
+        undoId && h(UndoPlan, {key: undoId, id: undoId, onClose: () => setUndoId(null)})
       ),
 
       // ── Right: Execution & Job Tracking ────────────────────
@@ -1047,6 +1115,8 @@ function ImportTab() {
           jobError && h("div", {className: "insp-error"}, jobError)
         ),
 
+        h(UndoCard, {run, openId: undoId, onOpen: setUndoId}),
+
         h("div", {className: "sq3-card"},
           h("div", {className: "sq3-card-h"},
             h("span", {className: "sq3-card-ico", "aria-hidden": "true"}, ffIcon(FF_I_BOOKMARK)),
@@ -1075,7 +1145,7 @@ function ImportTab() {
           "data-testid": "dm-import-run"
         },
           running ? runProgressText : `${opDef.label} ${fmtNum(records.length)} row(s)`),
-        running && run.mode === "data" && h("button", {
+        running && (run.mode === "data" || run.phase === "copying") && h("button", {
           className: "btn btn-secondary",
           title: "Stops after the records currently being sent; nothing is rolled back",
           onClick: () => importRuns.stop()

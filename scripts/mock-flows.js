@@ -82,7 +82,7 @@ export function flowsRest(req, res, url, json) {
   }
   if (!/\/query\/?$/.test(p)) return false;
   let m;
-  if ((m = /FROM Flow WHERE Id = '([^']+)'/i.exec(q))) {
+  if ((m = /FROM Flow WHERE Id = '([^']+)'/i.exec(q)) && flows.has(m[1])) { // others: the Metadata tab's mock flows
     const f = flows.get(m[1]);
     json(res, 200, {totalSize: f ? 1 : 0, done: true, records: f ? [{Id: m[1], VersionNumber: f.version, DefinitionId: f.definitionId, Status: f.active ? "Active" : "Draft", Metadata: f.meta}] : []});
     return true;

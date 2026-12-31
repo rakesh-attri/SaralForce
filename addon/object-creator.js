@@ -2,7 +2,8 @@ import {sfConn, apiVersion, startSalesforceLogin, getMyDomain} from "./inspector
 import {hasValidConfig, getSavedConfig, getProviderConfig} from "./llm/llm-service.js";
 import {SYSTEM_PROMPT, REFINEMENT_PROMPT, USER_MESSAGE_TEMPLATE, ENHANCE_SYSTEM_PROMPT} from "./prompts/system-prompt.js";
 import {createSpinForMethod, UserInfoModel, safeCopyText} from "./utils.js";
-import {InspectorPanel, ffApplyRestore, ffTakeSnapshot, ffSetAppTabPrefill} from "./inspector-tools.js";
+import {InspectorPanel, INSPECTOR_TABS, ffApplyRestore, ffTakeSnapshot, ffSetAppTabPrefill} from "./inspector-tools.js";
+import {CommandPalette, openPalette, PALETTE_KEYS} from "./ui/command-palette.js";
 import {askAi, isAiConfigured} from "./core/llm.js";
 import {initSettings, onSettingsChange} from "./core/storage.js";
 import {openInspectorInNewTab} from "./core/preferences.js";
@@ -25,6 +26,7 @@ import {
 } from "./builder/metadata-xml.js";
 import {domLocal, domChildren, domFind, domFindAll, domToMetXml, domMakeEl} from "./builder/metadata-dom.js";
 import {FieldDetails, ObjectSettings, planFieldOptions} from "./builder/plan-editor-ui.js";
+import {goToTool} from "./inspector/shared/go-to-tool.js";
 import {readTabAccess, ensureTabVisibleForUser, setPermissionSetTab} from "./inspector/shared/tab-access.js";
 import {explainTabAccess, tabAccessReport} from "./core/tab-access.js";
 import {appTabsLoadApps, appTabsForApp, addTabToApp, appTabsResaveTab, appTabsTabEditUrl} from "./inspector/tabs/app-tabs.js";
@@ -556,6 +558,29 @@ class App extends React.Component {
     }
     ffSetSession("inspector", "tab", target.tab);
     this.setState({uiMode: "inspector"});
+  }
+
+  // Command palette (Ctrl+K): see core/palette.js for the kinds of target.
+  paletteGo(go) {
+    if (go.url) {
+      window.open(`https://${sfConn.instanceHostname}${go.url}`, "_blank", "noopener");
+    } else if (go.options != null) {
+      this.openOptions();
+    } else if (go.builder) {
+      this.setState({uiMode: "builder", builderTab: go.builder, showHistory: false});
+    } else {
+      goToTool(go.tab, go.session);
+      this.setState({uiMode: "inspector"});
+    }
+  }
+
+  paletteButtonProps() {
+    return {
+      className: "header-btn header-btn-icon", title: `Jump to any tool, object, record or Setup page (${PALETTE_KEYS})`,
+      "aria-label": "Jump to anything", "aria-keyshortcuts": "Control+K", "aria-haspopup": "dialog", "data-tour": "palette", onClick: openPalette,
+      children: h("svg", {width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2.6, strokeLinecap: "round", "aria-hidden": "true", style: {display: "block"}},
+        h("circle", {cx: 10.5, cy: 10.5, r: 6.5}), h("path", {d: "M15.5 15.5 21 21"}))
+    };
   }
 
   goBackFromInspector() {
@@ -2665,6 +2690,7 @@ class App extends React.Component {
               onClick: () => startSalesforceLogin(this.props.sfHost).catch(e => this.setState({error: "Login failed: " + e.message})),
               title: "Log in with Salesforce OAuth"
             }, "Connect"),
+            h("button", this.paletteButtonProps()),
             h("button", this.themeButtonProps()),
             h("button", this.helpButtonProps()),
             h("span", {
@@ -2678,6 +2704,7 @@ class App extends React.Component {
           )
         ),
         h(InspectorPanel),
+        h(CommandPalette, {tabs: INSPECTOR_TABS, onGo: go => this.paletteGo(go)}),
         h("div", {className: "app-footer"},
           h("a", {
             href: "https://rakesh-attri.github.io/ErBhajanMandali/",
@@ -2697,6 +2724,7 @@ class App extends React.Component {
     }
 
     return h("div", {className: "app-container"},
+      h(CommandPalette, {tabs: INSPECTOR_TABS, onGo: go => this.paletteGo(go)}),
       h("div", {className: "app-header"},
         h("div", {className: "header-left"},
           h("img", {className: "logo-chip", src: "logo-mark.png", alt: ""}),
@@ -2732,6 +2760,7 @@ class App extends React.Component {
             title: "Chat History",
             "data-tour": "history"
           }, `\u23f3 ${this.state.chatHistory.length}`),
+          h("button", this.paletteButtonProps()),
           h("button", this.themeButtonProps()),
           h("button", this.helpButtonProps()),
           h("span", {
