@@ -4,7 +4,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 
 export default [
   {
-    ignores: ["node_modules/**", "dist/**", "addon/react.js", "addon/react-dom.js"]
+    ignores: ["node_modules/**", "dist/**", ".claude/**", "addon/react.js", "addon/react-dom.js"]
   },
   {linterOptions: {reportUnusedDisableDirectives: "off"}},
   js.configs.recommended,

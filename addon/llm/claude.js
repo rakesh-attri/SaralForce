@@ -2,7 +2,7 @@ import {usageFromClaude} from "../core/ai-usage.js";
 import {sseData, parseChunk, truncatedError, streamError} from "./stream.js";
 
 const API_BASE = "https://api.anthropic.com/v1";
-export const CLAUDE_DEFAULT_MODEL = "claude-sonnet-5-5";
+export const CLAUDE_DEFAULT_MODEL = "claude-sonnet-5-6";
 
 // Current Claude models reject sampling parameters (temperature/top_p/top_k)
 // and think by default, so requests send neither, and max_tokens leaves room
@@ -57,7 +57,7 @@ export class ClaudeProvider {
     if (systemMessage) {
       // Long instructions are the same call after call: mark them for the
       // prompt cache, so a repeat within minutes reads them at a tenth of the
-      // input price. Short ones are below Claude's minimum cacheable size.
+      // input price or less. Short ones are below Claude's minimum cacheable size.
       body.system = systemMessage.length >= CACHE_MIN_CHARS
         ? [{type: "text", text: systemMessage, cache_control: {type: "ephemeral"}}]
         : systemMessage;

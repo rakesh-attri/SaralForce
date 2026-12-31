@@ -7,9 +7,9 @@ import {
   decrypt, loginHostOf, pendingMatches, pendingGuides, pinError,
   CAPTURE_TTL_MS, ENV_LABELS, envFromLoginHost, suggestOrgName, captureOffer, backfillFingerprints, neverKey,
   loginStartUrl, isVaultShape, isIdentityPage, landedSignedIn, sessionCandidates, MIN_UNLOCK_PIN,
-  hasToken, storeToken, clearToken,
+  hasToken, storeToken,
 } from "./core/org-vault.js";
-import {DEFAULT_CLIENT_ID as ORG_CLIENT_ID, refreshSession, frontdoorUrl} from "./core/org-oauth.js";
+import {DEFAULT_CLIENT_ID as ORG_CLIENT_ID, renewOrgSession, singleAccessUrl} from "./core/org-oauth.js";
 
 // Id of the reusable Inspector tab. The worker sleeps between events, so it is
 // kept in storage (session where available) rather than in a variable.
@@ -417,26 +417,19 @@ async function handleVault(request, sender) {
       url = `https://${live}/`;
       reused = true;
     } else if (hasToken(org)) {
-      // 2. OAuth refresh → a UI session via frontdoor. No password, no passkey.
+      // 2. OAuth refresh → a one-time sign-in link. No password, no passkey.
       try {
-        const refreshToken = await decrypt(key, org.token);
-        const host = org.instanceUrl ? new URL(org.instanceUrl).hostname : loginHostOf(org);
-        const data = await refreshSession({host, refreshToken, clientId: ORG_CLIENT_ID});
-        url = frontdoorUrl(data.instance_url || org.instanceUrl, data.access_token);
-        viaToken = true;
-      } catch (e) {
-        if (e && e.code === "invalid_grant") {
-          await inVaultQueue(async () => {
-            const now = await loadVault();
-            if (now) await storageSet(chrome.storage.local, {[VAULT_KEY]: clearToken(now, org.id)});
-          });
-          if (!org.pw) return {ok: false, reconnect: true, orgId: org.id,
-            error: "This org's saved access expired. Connect it again (one sign-in)."};
-          // else fall through to the saved password.
-        } else {
-          throw new Error("Could not open the saved session: " + (e && e.message || e));
+        const data = await inVaultQueue(() => renewSavedToken(org.id));
+        if (data) {
+          url = await singleAccessUrl({instanceUrl: data.instance_url || org.instanceUrl, accessToken: data.access_token});
+          viaToken = true;
         }
+      } catch (e) {
+        throw new Error("Could not open the saved session: " + (e && e.message || e));
       }
+      if (!url && !org.pw) return {ok: false, reconnect: true, orgId: org.id,
+        error: "This org's saved access expired. Connect it again (one sign-in)."};
+      // else fall through to the saved password.
     }
 
     // 3. Password login (the original flow), as a fallback.
@@ -478,6 +471,20 @@ async function handleVault(request, sender) {
   }
   }
   return null;
+}
+
+// Runs in the vault queue: a refresh token may work only once, so the next
+// login must wait until its replacement is saved. → token answer, or null when
+// Salesforce no longer accepts the saved token (it is then dropped).
+async function renewSavedToken(orgId) {
+  const {vault, key} = await requireUnlocked();
+  const org = vault.orgs.find(o => o.id === orgId);
+  if (!org) throw new Error("That org is no longer saved.");
+  if (!hasToken(org)) return null;
+  const host = org.instanceUrl ? new URL(org.instanceUrl).hostname : loginHostOf(org);
+  const renewed = await renewOrgSession({vault, key, org, host, clientId: ORG_CLIENT_ID});
+  if (renewed.vault) await storageSet(chrome.storage.local, {[VAULT_KEY]: renewed.vault});
+  return renewed.data;
 }
 
 // The host where this saved user is signed in right now, or null. Each

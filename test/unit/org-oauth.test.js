@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  OAUTH_SCOPE, DEFAULT_CLIENT_ID, makePkce, buildAuthUrl, exchangeCode, refreshSession, frontdoorUrl, tokenUsername,
+  OAUTH_SCOPE, DEFAULT_CLIENT_ID, makePkce, buildAuthUrl, exchangeCode, refreshSession, singleAccessUrl, tokenUsername,
 } from "../../addon/core/org-oauth.js";
 
 test("buildAuthUrl carries the scopes, PKCE and state", () => {
@@ -19,7 +19,7 @@ test("buildAuthUrl carries the scopes, PKCE and state", () => {
   assert.equal(p.get("state"), "NONCE");
 });
 
-test("OAUTH_SCOPE includes refresh_token (offline access) and web (frontdoor)", () => {
+test("OAUTH_SCOPE includes refresh_token (offline access) and web (singleaccess)", () => {
   assert.ok(OAUTH_SCOPE.split(" ").includes("refresh_token"));
   assert.ok(OAUTH_SCOPE.split(" ").includes("web"));
   assert.ok(OAUTH_SCOPE.split(" ").includes("api"));
@@ -86,12 +86,21 @@ test("a missing refresh token (scope not granted) is caught by the caller via th
   assert.equal(data.refresh_token, undefined, "no refresh_token when the app lacks the scope");
 });
 
-test("frontdoorUrl hands an access token to the instance", () => {
-  const url = new URL(frontdoorUrl("https://acme.my.salesforce.com", "SID123"));
-  assert.equal(url.hostname, "acme.my.salesforce.com");
-  assert.equal(url.pathname, "/secur/frontdoor.jsp");
-  assert.equal(url.searchParams.get("sid"), "SID123");
-  assert.equal(url.searchParams.get("retURL"), "/lightning/");
+test("singleAccessUrl trades an access token for a one-time link", async () => {
+  const link = "https://acme.my.salesforce.com/secur/frontdoor.jsp?otp=ONE";
+  const {impl, calls} = fakeFetch(200, {frontdoor_uri: link});
+  assert.equal(await singleAccessUrl({instanceUrl: "https://acme.my.salesforce.com", accessToken: "AT", fetchImpl: impl}), link);
+  assert.equal(calls[0].url, "https://acme.my.salesforce.com/services/oauth2/singleaccess");
+  assert.equal(calls[0].opts.headers.Authorization, "Bearer AT");
+  assert.equal(calls[0].params.get("redirect_uri"), "lightning/");
+  assert.ok(!calls[0].params.has("access_token"));
+});
+
+test("singleAccessUrl refuses a link that is not a Salesforce My Domain page", async () => {
+  for (const uri of [undefined, "nope", "http://acme.my.salesforce.com/x", "https://evil.example.com/x"]) {
+    const {impl} = fakeFetch(200, {frontdoor_uri: uri});
+    await assert.rejects(() => singleAccessUrl({instanceUrl: "https://acme.my.salesforce.com", accessToken: "AT", fetchImpl: impl}), /sign-in link/);
+  }
 });
 
 test("tokenUsername reads preferred_username, or null on failure", async () => {
