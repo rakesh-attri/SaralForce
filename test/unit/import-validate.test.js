@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {ffValidateImport, ffNormalizeImportValue, ffBuildBulkCsv} from "../../addon/inspector/shared/import-map.js";
+import {ffValidateImport, ffNormalizeImportValue, ffBuildBulkCsv, ffPrepareRows, ffMappingProblems} from "../../addon/inspector/shared/import-map.js";
 
 const fields = [
   {name: "Id", type: "id", nillable: false, defaultedOnCreate: true},
@@ -94,4 +94,56 @@ test("Bulk CSV writes #N/A for explicitly blanked cells and leaves skipped cells
   ];
   assert.equal(ffBuildBulkCsv(rows, ["Id", "Name", "Phone"], {operation: "update"}),
     'Id,Name,Phone\r\n001A,"Acme, Inc",#N/A\r\n001B,"Say ""hi""",\r\n,#N/A,');
+});
+
+// ── Numbers: commas only as thousands separators ───────────────────────────
+const GOOD_NUMBERS = {"1,234.56": "1234.56", "1,234": "1234", "-12,345,678.9": "-12345678.9", "+1,000": "+1000"};
+const PLAIN_NUMBERS = ["42", "-42", "+3.5", ".5", "0.5", "1234567.89", "1e5"];
+const BAD_NUMBERS = ["12,5", "1.234,56", "0,123", "1,23,456", "1234,567", ",123", "1,234,", "1,,234", "12,x", "0x1F", "Infinity", "1 234", "abc"];
+
+test("a comma is accepted only as a proper thousands separator", () => {
+  for (const [v, want] of Object.entries(GOOD_NUMBERS)) assert.equal(ffNormalizeImportValue(v, "currency"), want, v);
+  for (const v of [...PLAIN_NUMBERS, ...BAD_NUMBERS]) assert.equal(ffNormalizeImportValue(v, "double"), v, v);
+  const check = v => ffValidateImport({headers: ["N", "M"], records: [{N: "x", M: v}], fieldMap: {N: "Name", M: "Amount__c"}, fields, operation: "insert"});
+  for (const v of [...Object.keys(GOOD_NUMBERS), ...PLAIN_NUMBERS]) assert.equal(check(v).hardErrors, 0, v);
+  for (const v of BAD_NUMBERS) {
+    assert.equal(check(v).errorRows, 1, v);
+    assert.match(errors(check(v))[0].problem, /not a valid number/);
+  }
+});
+
+const prep = (records, extra = {}) => ffPrepareRows({records, fieldMap: {N: "Name", M: "Amount__c"}, fields,
+  operation: "insert", externalId: "", autoTrim: true, ignoreBlanks: true, ...extra});
+
+test("rows with an invalid number are never prepared for sending", () => {
+  const {rows, blocked} = prep([{N: "a", M: "1,234.56"}, {N: "b", M: "12,5"}, {N: "c", M: "1.234,56"}, {N: "d", M: ""}]);
+  assert.deepEqual(rows.map(r => [r.index, r.body]), [[0, {Name: "a", Amount__c: "1234.56"}], [3, {Name: "d"}]]);
+  assert.deepEqual(blocked.map(b => [b.row, b.index]), [[3, 1], [4, 2]]);
+  assert.match(blocked[0].message, /Amount__c.*"12,5".*not a valid number/);
+});
+
+test("prepared rows keep the old rules for blanks, Id and External ID", () => {
+  const map = {fieldMap: {N: "Name", I: "Id", A: "Active__c"}};
+  const {rows} = prep([{N: " a ", I: "001000000000001", A: "yes"}, {N: "", I: "", A: ""}], {...map, externalId: "Name"});
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0], {index: 0, body: {Name: "a", Id: "001000000000001", Active__c: "true"}, idVal: "001000000000001", extVal: "a", hasValue: true});
+  assert.deepEqual(prep([{N: "", M: "1"}], {ignoreBlanks: false}).rows[0].body, {Name: null, Amount__c: "1"});
+  assert.equal(prep([{N: "", M: ""}], {operation: "delete"}).rows.length, 1);
+});
+
+test("mapping problems name the columns: unknown fields, one field twice, repeated headers", () => {
+  const run = (headers, fieldMap) => ffMappingProblems({headers, fieldMap, fields});
+  assert.deepEqual(run(["N", "M"], {N: "Name", M: "Amount__c"}), []);
+  assert.deepEqual(run(["N", "X"], {N: "Name", X: ""}), []);
+  const unknown = run(["N", "City"], {N: "Name", City: "Billing_Town__c"});
+  assert.equal(unknown.length, 1);
+  assert.match(unknown[0], /"City".*Billing_Town__c/);
+  const twice = run(["Name", "Company"], {Name: "Name", Company: "Name"});
+  assert.equal(twice.length, 1);
+  assert.match(twice[0], /"Name", "Company".*Name/);
+  // Two columns with the same header share one value: the first is lost.
+  assert.match(run(["Name", "Name"], {Name: "Name"})[0], /"Name".*2 columns/);
+  assert.deepEqual(run(["Name", "", ""], {Name: "Name", "": ""}), []);
+  // A template's column that this file does not have cannot collide.
+  assert.deepEqual(run(["Company"], {Name: "Name", Company: "Name"}), []);
 });

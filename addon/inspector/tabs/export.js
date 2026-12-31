@@ -1,11 +1,12 @@
 import {sfConn, apiVersion} from "../../inspector.js";
 import {safeCopyText} from "../../utils.js";
-import {applyDefaultLimit, formatSoql as formatSoqlText} from "../../core/soql.js";
+import {formatSoql as formatSoqlText} from "../../core/soql.js";
 import {normalizeLocator, mergeCsvChunks} from "../../core/bulk.js";
 import {confirmDialog} from "../../ui/confirm.js";
 import {isDateOnlyString, looksLikeSfDateTime, parseSfInstant} from "../../sf-time.js";
 import {downloadText, flattenRecord, columnsOf, parseCsvEx, toCsvEx} from "../shared/csv.js";
 import {toXlsxBlob} from "../shared/xlsx.js";
+import {DEFAULT_EXPORT_QUERY, ffObjectQuery, ffRunnableQuery, ffLimitNote} from "../shared/export-query.js";
 import {ffBulkQueryCreate, ffBulkQueryStatus, ffBulkQueryResults, ffBulkJobCancel, ffBulkPoll} from "../shared/bulk-api.js";
 import {ffStoppedError, ffIsStopped, useUnmountSignal} from "../shared/hooks.js";
 import {useSfTimeZoneTick, fmtNum} from "../shared/format.js";
@@ -62,8 +63,7 @@ function ExportTab() {
   const [csvGuardFormulas, setCsvGuardFormulas] = useFfSession("export", "csvGuardFormulas", true);
 
   // ── Query editor state (center) ─────────────────────────────
-  const [query, setQuery] = useFfSession("export", "query",
-    "SELECT Id, Name FROM Account LIMIT 10000");
+  const [query, setQuery] = useFfSession("export", "query", DEFAULT_EXPORT_QUERY);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState(null);
   const [note, setNote] = React.useState(null);
@@ -188,11 +188,11 @@ function ExportTab() {
     if (!q) throw new Error("Enter a SOQL query");
     if (!/^select\b/i.test(q)) throw new Error("Only SELECT queries are supported");
     if (expMode === "object" && !objectApi.trim()) throw new Error("Enter an object API name");
-    if (apiMode === "data") return applyDefaultLimit(q, parseInt(limit, 10) || 10000);
-    return q;
+    return ffRunnableQuery(q, {apiMode, limit});
   };
 
-  // Object Export: assemble SELECT <fields> FROM <object> [WHERE …] LIMIT n.
+  // Object Export: assemble SELECT <fields> FROM <object> [WHERE …]. The row
+  // limit is not written here: see export-query.js.
   // "Include formula fields" appends every calculated field from describe.
   const rebuildQuery = () => {
     const obj = objectApi.trim();
@@ -204,10 +204,7 @@ function ExportTab() {
       const add = formulaNames.filter(n => !have.has(n.toLowerCase()));
       if (add.length) sel = `${sel}, ${add.join(", ")}`;
     }
-    let q = `SELECT ${sel} FROM ${obj}`;
-    if (where.trim()) q += ` WHERE ${where.trim()}`;
-    q = applyDefaultLimit(q, parseInt(limit, 10) || 10000);
-    setQuery(q);
+    setQuery(ffObjectQuery({object: obj, fields: sel, where}));
     setPreview(null);
     setError(null);
   };
@@ -298,8 +295,7 @@ function ExportTab() {
       return;
     }
     const obj = objectApi.trim();
-    setQuery(applyDefaultLimit(`SELECT ${names.join(", ")} FROM ${obj}` +
-      (where.trim() ? ` WHERE ${where.trim()}` : ""), parseInt(limit, 10) || 10000));
+    setQuery(ffObjectQuery({object: obj, fields: names.join(", "), where}));
     setNote(null);
   };
 
@@ -394,16 +390,19 @@ function ExportTab() {
       locator = normalizeLocator(chunk.locator);
       guard++;
     } while (locator && guard < 500);
+    if (locator) throw new Error("The result set is too large to load here in full. Narrow the query and run it again.");
     const csv = mergeCsvChunks(chunks);
     setBulkJob(prev => prev ? {...prev, state: done.state,
       numberRecordsProcessed: done.numberRecordsProcessed} : prev);
     // keepBlankRows: a record whose selected fields are all null is a blank row.
     const parsed = parseCsvEx(csv, {delimiter: ",", keepBlankRows: true});
+    if (parsed.parseError) throw new Error(`The Bulk result could not be read. ${parsed.parseError}`);
     return {rows: parsed.records, total: parsed.records.length, done: true, next: null};
   };
 
-  const pushHistory = (q) => {
-    const entry = {...currentConfig(), query: q, ts: Date.now()};
+  // The editor text, not the sent query: an added row limit is not the user's.
+  const pushHistory = () => {
+    const entry = {...currentConfig(), ts: Date.now()};
     setHistory(prev => {
       const next = [entry,
         ...prev.filter(hh => JSON.stringify({...hh, ts: 0}) !== JSON.stringify({...entry, ts: 0}))]
@@ -430,7 +429,7 @@ function ExportTab() {
       const columns = columnsOf(r.rows);
       setPreview({columns, rows: r.rows, total: r.total, query: q,
         next: r.next, fetched: r.rows.length});
-      pushHistory(q);
+      pushHistory();
     } catch (e) {
       if (ffIsStopped(e)) return;
       setError(e.message);
@@ -652,6 +651,8 @@ function ExportTab() {
   })();
   const visibleFields = expandFields ? explorerFields.slice(0, 120) : explorerFields.slice(0, 12);
 
+  const limitNote = ffLimitNote(query, {apiMode, limit});
+
   const btnState = (label) => loading ? "…" : label;
 
   return h("div", {className: "insp-panel"},
@@ -783,12 +784,12 @@ function ExportTab() {
               type: "number", min: 1, max: 2000000, value: limit,
               onChange: e => setLimit(e.target.value),
               title: apiMode === "bulk"
-                ? "Bulk API 2.0 jobs are not capped by this value — the full result set is exported."
-                : "Maximum rows fetched through the synchronous Data API."
+                ? "Not used by Bulk API 2.0: a job returns every row unless the query itself has a LIMIT."
+                : "Added as LIMIT when a Data API query without its own LIMIT runs."
             })
           ),
           apiMode === "bulk" && h("div", {className: "insp-meta dm-note"},
-            "Bulk API 2.0: row limit applies to preview only; jobs return the full result set."),
+            "Bulk API 2.0 does not use the row limit: the job returns every row, unless the query itself has a LIMIT."),
           h("label", {className: "insp-field sq3-field"},
             h("span", null, "Output format"),
             h("select", {value: format, onChange: e => setFormat(e.target.value)},
@@ -855,12 +856,13 @@ function ExportTab() {
                       insertAllFields();
                     }
                   },
-                  placeholder: "SELECT Id, Name FROM Account LIMIT 10000"
+                  placeholder: DEFAULT_EXPORT_QUERY
                 })))),
           h("div", {className: "soql-hint-row"},
             h("span", null, h("kbd", null, "Ctrl"), " + ", h("kbd", null, "Enter"),
               " run · ", h("kbd", null, "Ctrl"), " + ", h("kbd", null, "Space"),
-              " insert all fields")
+              " insert all fields"),
+            limitNote && h("span", {"data-testid": "dm-export-limit"}, limitNote)
           )
         ),
 

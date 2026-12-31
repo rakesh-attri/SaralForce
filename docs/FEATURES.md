@@ -169,8 +169,9 @@ A query workbench with an editor, field explorer and results grid.
 | Build the query | Object picker, Field Explorer (Standard / Custom / Relationship / Formula), editor with autocomplete, **Validate**, **Format Query**, query examples. |
 | Preview | **Run Preview** pages through real results with sorting; **Load more from server**. |
 | Choose the API | **Data API** (synchronous) or **Bulk API 2.0** for very large exports (job tracking, **Cancel Job**). |
+| Row limit | **Data API**: the Row limit setting is added as `LIMIT` when the query runs. **Bulk API 2.0**: no automatic limit, the job returns every row. A `LIMIT` you type yourself is kept in both. The line under the editor says which applies. |
 | Output | CSV, Excel or JSON. CSV options: delimiter (comma, semicolon, tab, pipe), line endings, UTF-8 / UTF-8 with BOM (Excel), quoting, date format. |
-| Spreadsheet safety | Cells starting with `= + - @` are prefixed so spreadsheets don't run them as formulas. |
+| Spreadsheet safety | Cells starting with `= + - @` get a leading apostrophe so spreadsheets don't run them as formulas. **Import** takes exactly that apostrophe off again, so an exported file can be imported back unchanged. |
 | Save Export · history | Saved exports and recent runs per org. |
 
 ---
@@ -180,12 +181,16 @@ A query workbench with an editor, field explorer and results grid.
 | You can | Details |
 |---|---|
 | ✏️ Operations | **Insert, Update, Upsert, Delete** 🔒 (deletes always confirm). |
-| Load a CSV | Drag & drop, choose a file, or paste. CSV settings (delimiter, line endings). |
-| Field mapping | Auto-suggested, editable, **saveable templates**; External ID for upserts. |
+| Load a CSV | Drag & drop, choose a file, or paste. CSV settings (delimiter, line endings). A malformed file (a stray quote inside an unquoted value, or a row with more cells than the header) is not loaded; the row numbers are shown. |
+| Field mapping | Auto-suggested, editable, **saveable templates**; External ID for upserts. The import does not start while a column is mapped to an unknown field or two columns are mapped to one field; the columns are named. |
+| Numbers | `1234.56` or `1,234.56`. A comma is only accepted as a thousands separator: rows with `12,5` or `1.234,56` are a **Validate Data** error and are never sent, even without validating. |
 | **Validate Data** | Checks the file before sending; **Download error CSV**. |
 | Duplicate check | Optional run before importing. |
 | Engines | **Data API** — sObject Collections, up to 200 records per call (live progress, **Stop**). **Bulk API 2.0** — ingest job with live tracking and **Cancel Job**. |
-| Result files | Success / Failed / Unprocessed files pulled from Salesforce, with real record Ids for upserts. |
+| Runs in the background | An import goes on while you use other SaralForce tools; its progress and results are there when you come back. One import at a time. |
+| Closing the panel | A **Bulk** job runs in Salesforce: close the panel, open Import again later in this browser and it is followed again by its job id. A **Data API** import (and a Bulk upload) needs the panel open: you are warned before closing, and on return Import says what was saved, which rows have an unknown outcome and what was not sent. |
+| Result files | Success / Failed / Unprocessed files pulled from Salesforce (also when a job ends as Failed), with real record Ids for upserts, plus **records not sent**. If a file cannot be fetched, the counts come from the job and **Get result files** tries again. |
+| **Outcome unknown** | If the connection breaks or times out during a Data API call, Salesforce may have saved those rows. They are not called failed: the import stops, and they are listed in their own file so you can check them in Salesforce before importing again. |
 
 ---
 

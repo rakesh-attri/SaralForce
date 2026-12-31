@@ -1072,8 +1072,13 @@
     });
   }
 
+  // Set by the panel while closing it would cut off an import ("" = free).
+  let panelBusy = "";
+
   function closeSidebar() {
     if (!sidebarContainer) return;
+    if (panelBusy && !window.confirm(panelBusy)) return;
+    panelBusy = "";
     closeUserPopup();
     userInfoCache = null;
     userChipEl = null;
@@ -1693,6 +1698,8 @@
       }
     } else if (event.data.type === "sfoc-show-user-card") {
       toggleUserCard();
+    } else if (event.data.type === "sfoc-busy") {
+      panelBusy = typeof event.data.text === "string" ? event.data.text.slice(0, 400) : "";
     } else if (event.data.type === "sfoc-close-sidebar") {
       closeSidebar();
     }

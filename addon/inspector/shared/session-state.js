@@ -57,12 +57,20 @@ export function ffSetSession(scope, key, value) {
   ffLive[scope][key] = value;
 }
 
+// Reads a session value outside a component (live first, then the snapshot).
+export function ffGetSession(scope, key) {
+  for (const src of [ffLive, ffRestored]) {
+    if (src && src[scope] && Object.prototype.hasOwnProperty.call(src[scope], key)) return src[scope][key];
+  }
+  return undefined;
+}
+
 // Dropped first when the snapshot approaches the sessionStorage quota; every
 // one of these is either re-fetchable or re-derivable from its sibling keys.
 const FF_TRIM_KEYS = {
   soql: ["result"],
   records: ["rows"],
-  import: ["csvText", "records"],
+  import: ["csvText", "records", "runFiles"],
   export: ["preview"],
   logs: ["analyses", "chats", "openLog"],
   apex: ["log"],

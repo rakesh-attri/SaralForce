@@ -63,6 +63,12 @@ export function soqlNeedsLimit(query) {
   return /\bGROUP\s+BY\b/i.test(top);
 }
 
+// The query's own (top-level) LIMIT as written, or "" when it has none.
+export function soqlTopLimit(query) {
+  const m = /\bLIMIT\s+(\S+)/i.exec(maskNested(maskStrings(String(query || ""))));
+  return m ? m[1] : "";
+}
+
 // Clauses that must come after LIMIT, in SOQL grammar order.
 const AFTER_LIMIT_RE = /\b(OFFSET\b|FOR\s+(VIEW|REFERENCE|UPDATE)\b|UPDATE\s+(TRACKING|VIEWSTAT)\b)/i;
 

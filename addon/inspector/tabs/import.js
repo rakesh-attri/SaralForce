@@ -1,12 +1,11 @@
-import {sf, sfConn} from "../../inspector.js";
+import {sfConn} from "../../inspector.js";
 import {safeCopyText} from "../../utils.js";
-import {countCsvRecords} from "../../core/bulk.js";
-import {decodeCsvBytes} from "../../core/csv.js";
+import {decodeCsvBytes, csvProblemText, unguardFormula} from "../../core/csv.js";
 import {confirmDialog} from "../../ui/confirm.js";
 import {downloadText, parseCsvEx, toCsvEx} from "../shared/csv.js";
-import {ffBulkIngestCreate, ffBulkIngestUpload, ffBulkIngestClose, ffBulkIngestStatus, ffBulkIngestResults, ffBulkJobCancel, ffBulkPoll} from "../shared/bulk-api.js";
-import {ffIsStopped, useUnmountSignal} from "../shared/hooks.js";
-import {ffSuggestFieldMap, ffValidateImport, ffNormalizeImportValue, ffBuildBulkCsv,ffCollectionsChunkSize, ffBuildCollectionsChunk, ffMapSaveResults, ffFailChunk, ffDataResultFiles} from "../shared/import-map.js";
+import {ffSuggestFieldMap, ffValidateImport, ffMappingProblems, ffPrepareRows, ffCollectionsChunkSize} from "../shared/import-map.js";
+import {ffRunSummary} from "../shared/import-run.js";
+import {importRuns, importNeedsPanel, useImportRun} from "./import-state.js";
 import {useSfTimeZoneTick, fmtDateTime, fmtNum} from "../shared/format.js";
 import {ffIcon, FF_I_CLOCK, FF_I_BOOKMARK, FF_I_DOC, FF_I_ZAP} from "../shared/icons.js";
 import {ffLoadJson, ffSaveJson, useFfSession} from "../shared/session-state.js";
@@ -18,7 +17,8 @@ const h = React.createElement;
 // Left: setup (saved/history/operation/API/object/external ID/batch/CSV
 // options). Center: upload + parse + field mapping + validation + preview.
 // Right: execution (Data API batches or Bulk 2.0 ingest) + job tracking.
-// Every result shown comes from actual Salesforce responses.
+// Every result shown comes from actual Salesforce responses. The run lives in
+// import-state.js, so it goes on while another tab is open.
 const FF_IMPORT_OPS = [
   {id: "insert", label: "Insert", destructive: false},
   {id: "update", label: "Update", destructive: false},
@@ -26,10 +26,21 @@ const FF_IMPORT_OPS = [
   {id: "delete", label: "Delete", destructive: true, recoverable: true},
   {id: "hardDelete", label: "Hard Delete", destructive: true, recoverable: false}
 ];
+const opLabel = id => (FF_IMPORT_OPS.find(o => o.id === id) || {}).label || id;
+
+const RESULT_FILES = [
+  {key: "success", name: "successful-records.csv", label: "successful records"},
+  {key: "failed", name: "failed-records.csv", label: "failed records"},
+  {key: "unknown", name: "outcome-unknown-records.csv", label: "outcome-unknown records"},
+  {key: "unprocessed", name: "unprocessed-records.csv", label: "unprocessed records"},
+  {key: "notSent", name: "not-sent-records.csv", label: "records not sent"}
+];
 
 function ImportTab() {
   useSfTimeZoneTick();
-  const unmountRef = useUnmountSignal();
+  // The current or last run, and its result files.
+  const {run, files: runFiles} = useImportRun();
+  const runSummary = ffRunSummary(run);
   // ── Setup (left) ────────────────────────────────────────────
   const [objectApi, setObjectApi] = useFfSession("import", "objectApi", "");
   const [operation, setOperation] = useFfSession("import", "operation", "insert");
@@ -65,23 +76,20 @@ function ImportTab() {
   const [note, setNote] = React.useState(null);
   const [saved, setSaved] = React.useState(() => ffLoadJson("ff_import_saved", []));
   const [saveLabel, setSaveLabel] = React.useState("");
-  const [history, setHistory] = React.useState(() => ffLoadJson("ff_import_history", []));
+  const history = React.useMemo(() => ffLoadJson("ff_import_history", []), [run && run.finishedAt]);
   const [dupCheckKey, setDupCheckKey] = React.useState("");
 
   // ── Execution (right) ───────────────────────────────────────
-  const [result, setResult] = useFfSession("import", "result", null);
-  const [runJob, setRunJob] = useFfSession("import", "runJob", null);
-  const [bulkBusy, setBulkBusy] = React.useState(false);
-  const [bulkError, setBulkError] = React.useState(null);
-  const confirmOpenRef = React.useRef(false);
-  const [resultFiles, setResultFiles] = React.useState(null);
-  const [running, setRunning] = React.useState(false);
-  // Data API run: {done, total} rows sent so far, and the Stop controller.
-  const [dataProgress, setDataProgress] = React.useState(null);
-  const dataStopRef = React.useRef(null);
-
-  // Double-submit guard: refs are immune to stale renders.
-  const runRef = React.useRef(false);
+  const [jobBusy, setJobBusy] = React.useState(false);
+  const [jobError, setJobError] = React.useState(null);
+  // Checking the setup or asking to confirm: refs are immune to stale renders,
+  // so a double click never starts two runs.
+  const startingRef = React.useRef(false);
+  // A clean result goes away with the next file; one that asks the user to
+  // check something in Salesforce stays until it is dismissed.
+  const dropOldResult = () => {
+    if (runSummary && runSummary.kind !== "error" && run.status === "done") importRuns.dismiss();
+  };
 
   const opDef = FF_IMPORT_OPS.find(o => o.id === operation) || FF_IMPORT_OPS[0];
   const fieldByName = {};
@@ -162,31 +170,32 @@ function ImportTab() {
     const {reparse = false, encoding = ""} = extra || {};
     setError(null);
     setNote(null);
-    setResult(null);
+    dropOldResult();
     setValidation(null);
     if (!text) return;
     setCsvText(text);
     setFileName(name || "pasted.csv");
     setFileSize(size || text.length);
-    const parsed = parseCsvEx(text, {delimiter: csvDelimiter, headers: useFirstRowHeaders !== false});
-    if (parsed.parseError) {
-      setParseError(parsed.parseError);
+    const parsed = parseCsvEx(text, {delimiter: csvDelimiter, headers: useFirstRowHeaders !== false, strict: true});
+    // Malformed rows would put values in the wrong column: nothing is loaded.
+    const problem = parsed.parseError || csvProblemText(parsed.problems);
+    if (problem) {
+      setParseError(problem);
       setHeaders([]);
       setRecords([]);
       setDupHeaders([]);
-      setError(parsed.parseError);
+      setError("The CSV was not loaded. Fix the rows named above, then load it again.");
       return;
     }
     setParseError(null);
     const hd = parsed.headers;
-    let recs = parsed.records;
-    if (autoTrim) {
-      recs = recs.map(r => {
-        const out = {};
-        for (const [k, v] of Object.entries(r)) out[k] = String(v == null ? "" : v).trim();
-        return out;
-      });
-    }
+    // Exports put an apostrophe before =, +, - and @ so spreadsheets don't run
+    // the cell; it is not part of the value and must not be saved.
+    const recs = parsed.records.map(r => {
+      const out = {};
+      for (const [k, v] of Object.entries(r)) out[k] = unguardFormula(autoTrim ? v.trim() : v);
+      return out;
+    });
     setHeaders(hd);
     setRecords(recs);
     setDupHeaders(parsed.duplicates || []);
@@ -220,7 +229,7 @@ function ImportTab() {
     const prev = csvOptsRef.current;
     csvOptsRef.current = {csvDelimiter, useFirstRowHeaders};
     if (prev.csvDelimiter === csvDelimiter && prev.useFirstRowHeaders === useFirstRowHeaders) return;
-    if (csvText && !runRef.current) loadCsvText(csvText, fileName, fileSize, {reparse: true});
+    if (csvText) loadCsvText(csvText, fileName, fileSize, {reparse: true});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [csvDelimiter, useFirstRowHeaders]);
 
@@ -269,12 +278,12 @@ function ImportTab() {
 
   const duplicateTargets = React.useMemo(() => {
     const counts = {};
-    for (const fa of Object.values(fieldMap)) {
-      if (!fa) continue;
-      counts[fa] = (counts[fa] || 0) + 1;
+    for (const col of headers) {
+      const fa = fieldMap[col];
+      if (fa) counts[fa] = (counts[fa] || 0) + 1;
     }
     return counts;
-  }, [fieldMap]);
+  }, [fieldMap, headers]);
 
   const mappingStatus = (col) => {
     const fa = fieldMap[col];
@@ -322,11 +331,17 @@ function ImportTab() {
     ffSaveJson("ff_import_templates", next);
   };
 
+  // The describe of the object named now (not of the one typed before it).
+  const currentMeta = async () => {
+    const obj = objectApi.trim();
+    return meta && meta.name.toLowerCase() === obj.toLowerCase() ? meta : describeObject(obj);
+  };
+
   // ── Validation ──────────────────────────────────────────────
   const validateData = async () => {
     setError(null);
     if (!records.length) { setError("Load a CSV first."); return; }
-    const m = meta || await describeObject(objectApi);
+    const m = await currentMeta();
     if (!m) { setError("Set a target object first."); return; }
     const v = ffValidateImport({
       headers, records, fieldMap, fields: m.fields,
@@ -372,296 +387,82 @@ function ImportTab() {
     }
   };
 
-  // ── Row preparation for execution ───────────────────────────
-  const prepareRows = () => {
-    const active = Object.entries(fieldMap).filter(([, fa]) => fa && fieldByName[fa]);
-    const out = [];
-    for (let i = 0; i < records.length; i++) {
-      const rec = records[i];
-      const body = {};
-      let hasValue = false;
-      let idVal = null;
-      let extVal = null;
-      for (const [col, fa] of active) {
-        let v = rec[col];
-        if (v == null) continue;
-        v = String(v);
-        if (autoTrim) v = v.trim();
-        if (v === "" && ignoreBlanks) continue;
-        if (v === "" && !ignoreBlanks) {
-          body[fa] = null; // explicit blank (clears the field on update)
-          hasValue = true;
-          continue;
-        }
-        // Send what Validate Data accepts in the form Salesforce accepts
-        // (yes → true, 1,234.56 → 1234.56, "2026-01-31 10:00" → ISO).
-        v = ffNormalizeImportValue(v, fieldByName[fa].type);
-        if (fa === "Id") idVal = v;
-        if (fa === externalId) extVal = v;
-        body[fa] = v;
-        hasValue = true;
-      }
-      out.push({index: i, body, idVal, extVal, hasValue});
-    }
-    return out.filter(r => r.hasValue || operation === "delete" || operation === "hardDelete");
-  };
-
-  const pushHistory = (extra) => {
-    const entry = {objectApi: objectApi.trim(), operation, apiMode,
-      rows: records.length, mapped: Object.values(fieldMap).filter(Boolean).length,
-      ts: Date.now(), ...extra};
-    setHistory(prev => {
-      const next = [entry, ...prev].slice(0, 15);
-      ffSaveJson("ff_import_history", next);
-      return next;
-    });
-  };
-
-  // ── Data API execution (batched, per-record results) ────────
-  // sObject Collections: one call per chunk of up to 200 records
-  // (allOrNone = !allowPartial, so with partial success off a call with any
-  // failure is rolled back as a whole and the run stops there; calls already
-  // completed stay saved), each SaveResult mapped back to its source row. Chunks
-  // run sequentially; Stop (or closing the view) takes effect between chunks,
-  // so an in-flight call always completes and its results are reported.
-  // No automatic retry (non-idempotent writes).
-  const runDataImport = async (rows, stopSignal) => {
-    const obj = objectApi.trim();
-    const size = ffCollectionsChunkSize(batchSize);
-    const successes = [];
-    const failures = [];
-    let sent = 0;
-    let stopped = false;
-    setDataProgress({done: 0, total: rows.length});
-    for (let i = 0; i < rows.length; i += size) {
-      if (stopSignal.aborted || unmountRef.current.signal.aborted) { stopped = true; break; }
-      const chunk = rows.slice(i, i + size);
-      const {send, rejected} = ffBuildCollectionsChunk(chunk, operation, externalId);
-      failures.push(...rejected);
-      if (send.length) {
-        try {
-          const results = await sf.collections(
-            operation, send.map(s => s.record),
-            {sobject: obj, externalIdField: externalId, allOrNone: !allowPartial});
-          const mapped = ffMapSaveResults(send, results, operation);
-          successes.push(...mapped.successes);
-          failures.push(...mapped.failures);
-        } catch (e) {
-          // The whole call was rejected: every row in it failed with that error.
-          failures.push(...ffFailChunk(send, e.message));
-        }
-      }
-      sent = Math.min(i + chunk.length, rows.length);
-      if (!unmountRef.current.signal.aborted) setDataProgress({done: sent, total: rows.length});
-      if (!allowPartial && failures.length) {
-        if (sent < rows.length) {
-          const next = rows[sent];
-          failures.push({row: next.index + 2, index: next.index, message: "Stopped: partial success disabled"});
-        }
-        break;
-      }
-    }
-    failures.sort((a, b) => a.row - b.row);
-    return {successes, failures, stopped, notSent: rows.length - sent};
-  };
-
-  // ── Bulk 2.0 ingest execution ───────────────────────────────
-  // Serialize mapped rows as Bulk 2.0 ingest CSV (see ffBuildBulkCsv): Id only
-  // for deletes, #N/A for explicitly blanked cells, chosen line ending.
-  const buildBulkCsv = (rows) => {
-    const targets = [...new Set(Object.values(fieldMap).filter(fa => fa && fieldByName[fa]))];
-    return ffBuildBulkCsv(rows, targets, {operation, lineEnding: csvLineEnding});
-  };
-
-  const runBulkImport = async (allRows) => {
-    setBulkBusy(true);
-    setBulkError(null);
-    setResultFiles(null);
-    try {
-      // A delete row without an Id has nothing to send.
-      const rows = operation === "delete" || operation === "hardDelete"
-        ? allRows.filter(r => r.idVal) : allRows;
-      if (!rows.length) { setError("No row has an Id — map the Id column first."); return null; }
-      if (rows.length < allRows.length) {
-        setNote(`${fmtNum(allRows.length - rows.length)} row(s) without an Id were skipped.`);
-      }
-      const csv = buildBulkCsv(rows);
-      const job = await ffBulkIngestCreate({
-        operation, object: objectApi.trim(),
-        externalIdFieldName: operation === "upsert" ? externalId : null,
-        lineEnding: csvLineEnding
-      });
-      setRunJob({id: job.id, state: job.state, operation, object: objectApi.trim(),
-        api: "Bulk 2.0", createdDate: job.createdDate || new Date().toISOString(),
-        apiMode: "bulk"});
-      await ffBulkIngestUpload(job.id, csv, {signal: unmountRef.current.signal});
-      await ffBulkIngestClose(job.id, {signal: unmountRef.current.signal});
-      const done = await ffBulkPoll(ffBulkIngestStatus, job.id, {
-        signal: unmountRef.current.signal,
-        onTick: j => setRunJob(prev => prev ? {...prev, state: j.state,
-          numberRecordsProcessed: j.numberRecordsProcessed,
-          numberRecordsFailed: j.numberRecordsFailed} : prev)
-      });
-      setRunJob(prev => prev ? {...prev, state: done.state,
-        numberRecordsProcessed: done.numberRecordsProcessed,
-        numberRecordsFailed: done.numberRecordsFailed,
-        completedDate: done.systemModstamp || new Date().toISOString()} : prev);
-      if (done.state === "Failed") {
-        throw new Error(done.errorMessage || "Bulk ingest job failed");
-      }
-      // Retrieve the three result files (actual SF responses).
-      let successText = "", failedText = "", unprocessedText = "";
-      try { successText = await ffBulkIngestResults(job.id, "successfulResults"); }
-      catch (e) { /* job may have no successes */ }
-      try { failedText = await ffBulkIngestResults(job.id, "failedResults"); }
-      catch (e) { /* no failures */ }
-      try { unprocessedText = await ffBulkIngestResults(job.id, "unprocessedRecords"); }
-      catch (e) { /* none */ }
-      setResultFiles({success: successText, failed: failedText, unprocessed: unprocessedText});
-      // Quote-aware: field values may contain line breaks.
-      const successRows = countCsvRecords(successText);
-      const failedRows = countCsvRecords(failedText);
-      pushHistory({jobId: job.id, ok: successRows, failed: failedRows,
-        total: done.numberRecordsProcessed || rows.length});
-      return {ok: successRows, failed: failedRows,
-        total: rows.length, jobId: job.id, bulk: true,
-        failureSample: failedRows
-          ? parseCsvEx(failedText).records.slice(0, 3)
-            .map(r => Object.values(r).join(", ").replace(/\s+/g, " "))
-          : []};
-    } catch (e) {
-      if (ffIsStopped(e)) return null;
-      setBulkError(e.message);
-      return null;
-    } finally {
-      if (!unmountRef.current.signal.aborted) setBulkBusy(false);
-    }
-  };
-
-  const downloadResultFile = (kind) => {
-    if (!resultFiles) return;
-    const text = kind === "success" ? resultFiles.success
-      : kind === "failed" ? resultFiles.failed : resultFiles.unprocessed;
-    const name = kind === "success" ? "successful-records.csv"
-      : kind === "failed" ? "failed-records.csv" : "unprocessed-records.csv";
-    if (text === null || text === undefined || text === "") {
-      setNote(`No ${kind} records returned by Salesforce.`);
-      return;
-    }
-    downloadText(name, text, "text/csv;charset=utf-8");
+  const downloadResultFile = (f) => {
+    if (runFiles && runFiles[f.key]) downloadText(f.name, runFiles[f.key], "text/csv;charset=utf-8");
   };
 
   const copyJobId = async () => {
-    if (!runJob || !runJob.id) return;
     try {
-      await safeCopyText(runJob.id);
+      await safeCopyText(run.job.id);
       setNote("Job ID copied.");
     } catch (e) { /* ignore */ }
   };
 
+  // One job action at a time, its error shown on the job card.
+  const jobAction = async (fn) => {
+    setJobBusy(true);
+    setJobError(null);
+    try { await fn(); } catch (e) { setJobError(e.message); } finally { setJobBusy(false); }
+  };
+
   const cancelJob = async () => {
-    if (!runJob || !runJob.id) return;
     const ok = await confirmDialog({
       title: "Abort Bulk job?",
-      message: `Job ${runJob.id} will be aborted in Salesforce. Records already processed ` +
+      message: `Job ${run.job.id} will be aborted in Salesforce. Records already processed ` +
         "stay changed; unprocessed records are skipped.",
       confirmLabel: "Abort Job",
       cancelLabel: "Keep Running",
       danger: true
     });
-    if (!ok) return;
-    setBulkBusy(true);
-    setBulkError(null);
-    try {
-      await ffBulkJobCancel(runJob.id, "ingest");
-      setRunJob(prev => prev ? {...prev, state: "Aborted"} : prev);
-      setNote("Bulk job cancelled.");
-    } catch (e) {
-      setBulkError(e.message);
-    } finally {
-      setBulkBusy(false);
-    }
+    if (ok) await jobAction(() => importRuns.cancelJob());
   };
 
-  // ── Main run (with destructive confirmation + double-submit guard) ──
-  const startRun = async () => {
-    if (runRef.current) return; // already in flight
-    setError(null);
-    setNote(null);
-    setResult(null);
-    if (!objectApi.trim()) { setError("Enter a target object API name"); return; }
-    if (!records.length) { setError("Load a CSV first"); return; }
-    if (operation === "upsert" && !externalId) {
-      setError("Upsert requires an External ID field (choose it in Import Setup)"); return;
+  // ── Run ─────────────────────────────────────────────────────
+  // Checks the setup and freezes it into a run; null (with the error shown)
+  // when it must not start.
+  const buildRun = async () => {
+    const stop = (message) => { setError(message); return null; };
+    if (!objectApi.trim()) return stop("Enter a target object API name");
+    if (!records.length) return stop("Load a CSV first");
+    if (operation === "upsert" && !externalId) return stop("Upsert requires an External ID field (choose it in Import Setup)");
+    if (operation === "hardDelete" && !hardDeleteSupported) return stop("Hard Delete requires Bulk API 2.0 (switch the API selector)");
+    const m = await currentMeta();
+    if (!m) return null; // describeObject showed why
+    const problems = ffMappingProblems({headers, fieldMap, fields: m.fields});
+    if (problems.length) return stop("Fix the field mapping before importing. " + problems.join(" "));
+    const prepared = ffPrepareRows({records, fieldMap, fields: m.fields, operation, externalId, autoTrim, ignoreBlanks});
+    let {rows} = prepared;
+    const {blocked} = prepared;
+    if (!rows.length && !blocked.length) return stop("No mappable rows — map at least one column to a field");
+    if (!rows.length) return stop(`No row can be sent: ${blocked.slice(0, 3).map(b => `row ${b.row}: ${b.message}`).join("; ")}`);
+    if (blocked.length && apiMode === "data" && !allowPartial) {
+      return stop(`Allow partial success is off and ${fmtNum(blocked.length)} row(s) can't be sent, ` +
+        `e.g. row ${blocked[0].row}: ${blocked[0].message}. Run Validate Data to see them all.`);
     }
-    if (operation === "hardDelete" && !hardDeleteSupported) {
-      setError("Hard Delete requires Bulk API 2.0 (switch the API selector)"); return;
+    if (apiMode === "bulk" && opDef.destructive) {
+      // A delete row without an Id has nothing to send.
+      for (const r of rows) if (!r.idVal) blocked.push({row: r.index + 2, index: r.index, message: "Missing Id"});
+      rows = rows.filter(r => r.idVal);
+      if (!rows.length) return stop("No row has an Id — map the Id column first.");
     }
-    const rows = prepareRows();
-    if (!rows.length) { setError("No mappable rows — map at least one column to a field"); return; }
-    // Warn (don't block) when validation hasn't run or has errors.
-    if (!validation) {
-      setNote("Running without Validate Data — client-side validation is preliminary; " +
-        "Salesforce remains the final authority.");
-    } else if (validation.hardErrors) {
-      setNote(`Continuing with ${fmtNum(validation.hardErrors)} validation error(s) — ` +
-        "Salesforce will reject invalid rows and report them individually.");
-    }
-
-    runRef.current = true;
-    setRunning(true);
-    try {
-      if (apiMode === "bulk") {
-        const r = await runBulkImport(rows);
-        if (r) setResult(r);
-      } else {
-        const stopper = new AbortController();
-        dataStopRef.current = stopper;
-        setResultFiles(null);
-        const r = await runDataImport(rows, stopper.signal);
-        const total = rows.length;
-        const created = operation === "upsert"
-          ? r.successes.filter(s => s.created === true).length : null;
-        setResult({ok: r.successes.length, failed: r.failures.length, total,
-          failures: r.failures.slice(0, 20), bulk: false,
-          created, updated: created == null ? null : r.successes.length - created});
-        setResultFiles({
-          ...ffDataResultFiles({headers, records, successes: r.successes, failures: r.failures,
-            operation, lineEnding: csvLineEnding}),
-          dataApi: true
-        });
-        pushHistory({ok: r.successes.length, failed: r.failures.length, total});
-        if (r.stopped) {
-          setNote(`Stopped by user: ${fmtNum(r.notSent)} row(s) were not sent. ` +
-            "Rows already sent stay changed.");
-        } else if (r.failures.length && !allowPartial) {
-          setNote("Stopped early: Allow partial success is off, so the call that had a failure " +
-            "was rolled back and nothing after it was sent. Calls completed before it stay saved.");
-        }
-      }
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      runRef.current = false;
-      dataStopRef.current = null;
-      setDataProgress(null);
-      setRunning(false);
-    }
+    return {
+      mode: apiMode, operation, object: objectApi.trim(), externalId, batchSize, allowPartial, lineEnding: csvLineEnding,
+      fileName: fileName || "pasted.csv", headers, records, rows, blocked,
+      targets: [...new Set(headers.map(col => fieldMap[col]).filter(Boolean))]
+    };
   };
 
   // Destructive ops need explicit confirmation (object + count shown).
   const needsConfirm = opDef.destructive;
   // A separate dialog, not a second click on the same button: a double-click
   // must never run a delete. Updates to production are confirmed too.
-  const onClickRun = async () => {
-    if (confirmOpenRef.current || runRef.current) return;
+  const confirmRun = (spec) => {
     const host = sfConn.instanceHostname || "";
     const isProd = localStorage.getItem(host + "_isSandbox") === "false";
-    const what = `${fmtNum(records.length)} ${objectApi.trim()} record(s)`;
+    const what = `${fmtNum(spec.rows.length)} ${spec.object} record(s)`;
     const where = host ? ` in ${host}${isProd ? " (production)" : ""}` : "";
-    let ask = null;
     if (needsConfirm) {
-      ask = {
+      return confirmDialog({
         title: `${opDef.label} ${what}?`,
         message: `This will ${opDef.id === "hardDelete" ? "permanently delete" : "delete"} ${what}${where}. ` +
           (opDef.recoverable
@@ -669,21 +470,39 @@ function ImportTab() {
             : "Hard Delete bypasses the Recycle Bin: the records cannot be recovered.") +
           ` Sent through the ${apiMode === "bulk" ? "Bulk 2.0" : "Data"} API, with no automatic retries.`,
         confirmLabel: opDef.label, danger: true
-      };
-    } else if (isProd && operation !== "insert") {
-      ask = {
+      });
+    }
+    if (isProd && operation !== "insert") {
+      return confirmDialog({
         title: `${opDef.label} in production?`,
         message: `This will ${opDef.label.toLowerCase()} ${what}${where}. There is no undo.`,
         confirmLabel: opDef.label, danger: true
-      };
+      });
     }
-    if (ask) {
-      confirmOpenRef.current = true;
-      let ok = false;
-      try { ok = await confirmDialog(ask); } finally { confirmOpenRef.current = false; }
-      if (!ok) return;
+    return true;
+  };
+
+  const onClickRun = async () => {
+    if (startingRef.current || importRuns.active()) return;
+    startingRef.current = true;
+    try {
+      setError(null);
+      setNote(null);
+      setJobError(null);
+      const spec = await buildRun();
+      if (!spec || !await confirmRun(spec)) return;
+      // Warn (don't block) when validation hasn't run or has errors.
+      if (!validation) {
+        setNote("Running without Validate Data — client-side validation is preliminary; " +
+          "Salesforce remains the final authority.");
+      } else if (validation.hardErrors) {
+        setNote(`Continuing with ${fmtNum(validation.hardErrors)} validation error(s) — rows with an invalid number are not sent; ` +
+          "Salesforce will reject other invalid rows and report them individually.");
+      }
+      if (!importRuns.start(spec)) setError("Another import is still running. Wait for it to finish.");
+    } finally {
+      startingRef.current = false;
     }
-    startRun();
   };
 
   const saveCurrent = () => {
@@ -713,7 +532,7 @@ function ImportTab() {
     if (s.autoTrim !== undefined) setAutoTrim(s.autoTrim);
     if (s.allowPartial !== undefined) setAllowPartial(s.allowPartial);
     setValidation(null);
-    setResult(null);
+    dropOldResult();
     setNote(`Loaded saved import "${label}". Load the CSV again to re-parse.`);
   };
 
@@ -740,6 +559,19 @@ function ImportTab() {
         : "Passed")
       : "Not run"]
   ];
+
+  const running = !!run && run.status === "running";
+  const runProgressText = !running ? "" : run.mode === "data"
+    ? `Importing… ${fmtNum(run.progress.done)}/${fmtNum(run.progress.total)}`
+    : {creating: "Creating the Bulk job…", uploading: "Uploading to Salesforce…", results: "Getting the results…"}[run.phase] ||
+      `Bulk job running…${run.job && run.job.processed ? ` ${fmtNum(run.job.processed)}/${fmtNum(run.sent)}` : ""}`;
+  // Bulk files hold a header line even when no row is in them.
+  const hasRows = key => {
+    const n = {success: "ok"}[key] || key;
+    return !run.result || run.result[n] !== 0;
+  };
+  const canRefetch = !!run && !!run.job && !!run.result && run.status !== "lost" &&
+    (run.result.fileErrors.length > 0 || !runFiles || runFiles.success == null);
 
   const statusPill = (kind) =>
     "dm-pill dm-pill-" + (kind || "ok");
@@ -791,7 +623,10 @@ function ImportTab() {
               if (!isNaN(i) && history[i]) {
                 const hh = history[i];
                 setNote(`History: ${hh.operation} ${hh.objectApi} — ` +
-                  `${fmtNum(hh.ok || 0)} ok / ${fmtNum(hh.failed || 0)} failed ` +
+                  (hh.interrupted ? "interrupted, " : "") +
+                  `${hh.ok == null ? "?" : fmtNum(hh.ok)} ok / ${hh.failed == null ? "?" : fmtNum(hh.failed)} failed ` +
+                  (hh.unknown ? `/ ${fmtNum(hh.unknown)} outcome unknown ` : "") +
+                  (hh.notSent ? `/ ${fmtNum(hh.notSent)} not sent ` : "") +
                   `on ${new Date(hh.ts).toLocaleString()}` +
                   (hh.jobId ? ` · job ${hh.jobId}` : ""));
               }
@@ -1107,30 +942,28 @@ function ImportTab() {
         // The action bar + destructive confirmation live at the end of the
         // layout (see below), not inside this column — see the note there.
 
-        result && h("div", {
-          className: result.failed ? "insp-warn" : "insp-ok"
-        },
-          `Imported ${fmtNum(result.ok)}/${fmtNum(result.total)} — ` +
-          `${fmtNum(result.failed)} failed` +
-          (result.jobId ? ` · job ${result.jobId}` : "") +
-          (result.failures && result.failures.length
-            ? ` — first errors: ${result.failures.slice(0, 3)
-                .map(f => `row ${f.row}: ${f.message}`).join("; ")}`
-            : "") +
-          (result.failureSample && result.failureSample.length
-            ? ` — failed rows: ${result.failureSample.slice(0, 2).join(" | ")}`
-            : "") +
-          (result.created != null
-            ? ` · ${fmtNum(result.created)} created, ${fmtNum(result.updated)} updated`
-            : "")),
-        result && !result.bulk && resultFiles && resultFiles.dataApi && h("div", {className: "dm-resultfiles"},
-          h("div", {className: "sq3-card-sub"}, "Result files (from the Salesforce responses)"),
-          h("button", {className: "btn btn-secondary btn-sm",
-            onClick: () => downloadResultFile("success")},
-            "Download successful records"),
-          h("button", {className: "btn btn-secondary btn-sm",
-            onClick: () => downloadResultFile("failed")},
-            "Download failed records"))
+        running && h("div", {className: "dm-run-live", role: "status"},
+          h("div", null, `${opLabel(run.operation)} ${run.object} · ${run.fileName} — ${runProgressText}`),
+          run.progress.total > 0 && run.mode === "data" && h("div", {className: "dm-run-bar", role: "progressbar",
+            "aria-valuemin": 0, "aria-valuemax": run.progress.total, "aria-valuenow": run.progress.done},
+            h("div", {style: {width: `${Math.round(100 * run.progress.done / run.progress.total)}%`}})),
+          h("div", {className: "insp-meta"}, importNeedsPanel(run)
+            ? "You can use other tools meanwhile. Keep SaralForce and this page open: closing them stops the import part-way."
+            : "The job runs in Salesforce. You can use other tools or close SaralForce; open Import again to see the result.")),
+        runSummary && h("div", {className: runSummary.kind === "error" ? "insp-error" : runSummary.kind === "warn" ? "insp-warn" : "insp-ok",
+          "data-testid": "dm-import-result"},
+          h("div", null, runSummary.text),
+          runSummary.details.map((d, i) => h("div", {key: i, className: "dm-run-detail"}, d))),
+        runSummary && h("div", {className: "dm-resultfiles"},
+          h("div", {className: "sq3-card-sub"}, `${opLabel(run.operation)} ${run.object}${run.fileName ? ` · ${run.fileName}` : ""}`),
+          h("div", {className: "dm-btn-row"},
+            RESULT_FILES.filter(f => runFiles && runFiles[f.key] && hasRows(f.key)).map(f =>
+              h("button", {key: f.key, className: "btn btn-secondary btn-sm", onClick: () => downloadResultFile(f)}, `Download ${f.label}`)),
+            run.status === "lost" && h("button", {className: "btn btn-primary btn-sm", onClick: () => importRuns.checkAgain()}, "Check the job again"),
+            canRefetch && h("button", {className: "btn btn-secondary btn-sm", disabled: jobBusy,
+              onClick: () => jobAction(() => importRuns.refetchFiles())}, jobBusy ? "Fetching…" : "Get result files"),
+            h("button", {className: "btn btn-secondary btn-sm", onClick: () => { setJobError(null); importRuns.dismiss(); }},
+              run.status === "lost" ? "Stop watching" : "Dismiss")))
       ),
 
       // ── Right: Execution & Job Tracking ────────────────────
@@ -1164,66 +997,54 @@ function ImportTab() {
                 "Bulk ingest: create job → upload CSV → close → poll → download result files.")
         ),
 
-        runJob && h("div", {className: "sq3-card"},
+        run && run.job && h("div", {className: "sq3-card"},
           h("div", {className: "sq3-card-h"},
             h("span", {className: "sq3-card-ico", "aria-hidden": "true"}, ffIcon(FF_I_CLOCK)),
             h("span", {className: "sq3-card-t"}, "Import Job")),
           h("div", {className: "dm-job"},
             h("div", {className: "dm-job-row"},
               h("span", {className: "dm-job-k"}, "Job ID"),
-              h("span", {className: "dm-job-v dm-mono", title: runJob.id},
-                runJob.id || "—"),
+              h("span", {className: "dm-job-v dm-mono", title: run.job.id},
+                run.job.id || "—"),
               h("button", {className: "btn btn-secondary btn-sm", onClick: copyJobId},
                 "Copy")),
             h("div", {className: "dm-job-row"},
               h("span", {className: "dm-job-k"}, "Operation"),
               h("span", {className: "dm-job-v"},
-                (FF_IMPORT_OPS.find(o => o.id === runJob.operation) || {}).label ||
-                runJob.operation)),
+                opLabel(run.operation))),
             h("div", {className: "dm-job-row"},
               h("span", {className: "dm-job-k"}, "Object"),
-              h("span", {className: "dm-job-v"}, runJob.object || "—")),
+              h("span", {className: "dm-job-v"}, run.object || "—")),
             h("div", {className: "dm-job-row"},
               h("span", {className: "dm-job-k"}, "API"),
-              h("span", {className: "dm-job-v"}, runJob.api || "Bulk 2.0")),
+              h("span", {className: "dm-job-v"}, "Bulk 2.0")),
             h("div", {className: "dm-job-row"},
               h("span", {className: "dm-job-k"}, "Status"),
               h("span", {className: "dm-job-v dm-state dm-state-" +
-                String(runJob.state || "").toLowerCase()},
-                runJob.state || "—")),
-            runJob.numberRecordsProcessed != null && h("div", {className: "dm-job-row"},
+                String(run.job.state || "").toLowerCase()},
+                run.job.state || "—")),
+            run.job.processed != null && h("div", {className: "dm-job-row"},
               h("span", {className: "dm-job-k"}, "Processed"),
               h("span", {className: "dm-job-v"},
-                fmtNum(runJob.numberRecordsProcessed))),
-            runJob.numberRecordsFailed != null && h("div", {className: "dm-job-row"},
+                fmtNum(run.job.processed))),
+            run.job.failed != null && h("div", {className: "dm-job-row"},
               h("span", {className: "dm-job-k"}, "Failed"),
               h("span", {className: "dm-job-v"},
-                fmtNum(runJob.numberRecordsFailed))),
-            runJob.createdDate && h("div", {className: "dm-job-row"},
+                fmtNum(run.job.failed))),
+            run.job.createdDate && h("div", {className: "dm-job-row"},
               h("span", {className: "dm-job-k"}, "Started"),
-              h("span", {className: "dm-job-v"}, fmtDateTime(runJob.createdDate))),
-            runJob.completedDate && h("div", {className: "dm-job-row"},
+              h("span", {className: "dm-job-v"}, fmtDateTime(run.job.createdDate))),
+            run.job.completedDate && h("div", {className: "dm-job-row"},
               h("span", {className: "dm-job-k"}, "Completed"),
-              h("span", {className: "dm-job-v"}, fmtDateTime(runJob.completedDate))),
+              h("span", {className: "dm-job-v"}, fmtDateTime(run.job.completedDate))),
             h("div", {className: "dm-btn-row"},
               h("button", {
                 className: "btn btn-secondary btn-sm",
-                disabled: bulkBusy || ["JobComplete", "Failed", "Aborted"].includes(runJob.state),
+                disabled: jobBusy || ["JobComplete", "Failed", "Aborted"].includes(run.job.state),
                 onClick: cancelJob
-              }, bulkBusy ? "Cancelling…" : "Cancel Job"))
+              }, jobBusy ? "Working…" : "Cancel Job"))
           ),
-          bulkError && h("div", {className: "insp-error"}, bulkError),
-          resultFiles && !resultFiles.dataApi && h("div", {className: "dm-resultfiles"},
-            h("div", {className: "sq3-card-sub"}, "Result files (from Salesforce)"),
-            h("button", {className: "btn btn-secondary btn-sm",
-              onClick: () => downloadResultFile("success")},
-              "Download successful records"),
-            h("button", {className: "btn btn-secondary btn-sm",
-              onClick: () => downloadResultFile("failed")},
-              "Download failed records"),
-            h("button", {className: "btn btn-secondary btn-sm",
-              onClick: () => downloadResultFile("unprocessed")},
-              "Download unprocessed records"))
+          jobError && h("div", {className: "insp-error"}, jobError)
         ),
 
         h("div", {className: "sq3-card"},
@@ -1248,20 +1069,16 @@ function ImportTab() {
       h("div", {className: "dm-runbar"},
         h("button", {
           className: "btn btn-primary",
-          disabled: running || bulkBusy || !records.length,
+          disabled: importRuns.active() || !records.length,
+          title: run && run.status === "lost" ? "Check the last Bulk job first" : undefined,
           onClick: onClickRun,
           "data-testid": "dm-import-run"
         },
-          running || bulkBusy
-            ? (apiMode === "bulk" ? "Bulk job running…"
-              : (dataProgress
-                ? `Importing… ${fmtNum(dataProgress.done)}/${fmtNum(dataProgress.total)}`
-                : "Importing…"))
-            : `${opDef.label} ${fmtNum(records.length)} row(s)`),
-        running && apiMode === "data" && h("button", {
+          running ? runProgressText : `${opDef.label} ${fmtNum(records.length)} row(s)`),
+        running && run.mode === "data" && h("button", {
           className: "btn btn-secondary",
           title: "Stops after the records currently being sent; nothing is rolled back",
-          onClick: () => { if (dataStopRef.current) dataStopRef.current.abort(); }
+          onClick: () => importRuns.stop()
         }, "Stop"),
         needsConfirm && h("span", {className: "insp-meta"},
           "Destructive operation — you'll be asked to confirm."))
