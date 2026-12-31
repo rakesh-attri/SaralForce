@@ -5,6 +5,7 @@ import {listOrgs, loadCatalog} from "../shared/deploy-api.js";
 import {putSession, getSession, pruneSessions} from "../shared/release-store.js";
 import {githubConfig, readBranch} from "../shared/github.js";
 import {componentsFromSource, forceIgnoreMatcher} from "../../core/source-format.js";
+import {interruptedDeploy} from "../../core/deploy.js";
 import {bytesToText} from "../../core/zip.js";
 import {getEffectiveTimeZone} from "../../sf-time.js";
 import {kickSfTzFetch} from "../shared/format.js";
@@ -48,15 +49,26 @@ let savedCompare;
 function persistSoon() {
   if (!SESSION_ID || restoring) return;
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    const value = {};
-    for (const k of PERSIST) if (k !== "compare") value[k] = state[k];
-    putSession(SESSION_ID, value).catch(() => { /* storage full: work stays in memory */ });
-    if (state.compare !== savedCompare) {
-      savedCompare = state.compare;
-      putSession(COMPARE_ID, state.compare || null).catch(() => { savedCompare = undefined; });
-    }
-  }, 300);
+  saveTimer = setTimeout(writeSession, 300);
+}
+
+function writeSession() {
+  const value = {};
+  for (const k of PERSIST) if (k !== "compare") value[k] = state[k];
+  if (state.compare !== savedCompare) {
+    savedCompare = state.compare;
+    putSession(COMPARE_ID, state.compare || null).catch(() => { savedCompare = undefined; });
+  }
+  return putSession(SESSION_ID, value).catch(() => { /* storage full: work stays in memory */ });
+}
+
+// Mark the deploy as being sent, and wait until that is stored: if the panel
+// closes during the upload, the next one knows the outcome is unknown.
+export async function markSending(deploy) {
+  setRelease({deploy: {...deploy, sending: true}});
+  if (!SESSION_ID || restoring) return;
+  clearTimeout(saveTimer);
+  await writeSession();
 }
 
 // Restore once per document, before anything new is computed.
@@ -67,11 +79,9 @@ export const sessionRestored = !SESSION_ID ? Promise.resolve(false) : Promise.al
   // Older sessions kept the compare inside the main record.
   if (compare) value.compare = compare;
   savedCompare = value.compare || null;
-  // Closed while still preparing (nothing sent to Salesforce yet): don't
-  // restore it as running, or the Deploy screen would stay locked.
-  if (value.deploy && !value.deploy.finished && !value.deploy.id) {
-    value.deploy = {...value.deploy, finished: true, error: "Interrupted before it reached Salesforce (the panel was closed). Nothing was deployed; run it again."};
-  }
+  // Closed before Salesforce gave it an id: don't restore it as running, or
+  // the Deploy screen would stay locked.
+  if (value.deploy) value.deploy = interruptedDeploy(value.deploy);
   const patch = {};
   for (const k of PERSIST) if (value[k] != null && state[k] == null || (k === "selected" && value[k] && value[k].size)) patch[k] = value[k];
   if (Object.keys(patch).length) setRelease({...patch, restored: true});

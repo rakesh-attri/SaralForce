@@ -2,7 +2,8 @@
 import {
   allowedTestLevels, defaultTestLevel, hasApexChanges, membersFromKeys, keysFromMembers, mergeMembers,
   buildDeployEntries, componentsFromZip, suggestTests, typeLabel, splitKey,
-  expandMemberKeys, permissionRefs, pathToComponent, TYPE_BY_NAME, mergeZipFiles
+  expandMemberKeys, permissionRefs, pathToComponent, TYPE_BY_NAME, mergeZipFiles,
+  validationFrom, overwriteBaseline, packageText
 } from "../../core/deploy.js";
 import {retrieveAll, SkippedTypes} from "./release-compare.js";
 import {packageCount} from "../../core/metadata.js";
@@ -23,7 +24,7 @@ import {useFfSession} from "../shared/session-state.js";
 import {FFBadge, FriendlyError} from "../shared/ui.js";
 import {confirmDialog} from "../../ui/confirm.js";
 import {useStepsAsk, selectionSig} from "./release-steps-ask.js";
-import {useRelease, setRelease, releaseState, gitComponents, orgByHost, orgLabel, downloadBytes, fmtWhen} from "./release-state.js";
+import {useRelease, setRelease, releaseState, gitComponents, orgByHost, orgLabel, downloadBytes, fmtWhen, markSending} from "./release-state.js";
 import {OrgBar, CardHead, AiError, RichText} from "./release-ui.js";
 
 const h = React.createElement;
@@ -81,12 +82,18 @@ async function takeRollbackPoint(target, keys, onStatus, entries = []) {
   const have = new Set([...comps.keys()].map(k => k.toLowerCase()));
   // "Did not exist" only when the org's own listing agrees (case-insensitive).
   let listed = null;
+  const assumed = new Set(); // settings, standard value sets: can't be listed
   try {
-    listed = new Set([...(await listComponents(target.conn, [...new Set(keys.map(k => splitKey(k).type))])).keys()].map(k => k.toLowerCase()));
+    const list = await listComponents(target.conn, [...new Set(keys.map(k => splitKey(k).type))]);
+    listed = new Set([...list.keys()].map(k => k.toLowerCase()));
+    for (const [k, v] of list) if (v.synthetic) assumed.add(k.toLowerCase());
   } catch (e) { /* no listing: trust the retrieve */ }
   const missing = keys.filter(k => !have.has(k.toLowerCase()) && (!listed || !listed.has(k.toLowerCase())));
+  // In the org, but its content didn't come back: a rollback leaves these alone.
+  const gone = new Set(missing);
+  const notSaved = keys.filter(k => !have.has(k.toLowerCase()) && !gone.has(k) && !assumed.has(k.toLowerCase()));
   return saveSnapshot({orgHost: target.host, orgName: target.name, kind: "pre-deploy", label: "Before release",
-    keys, missing}, files);
+    keys, missing, notSaved}, files);
 }
 
 // The target changed: its compare results are out of date and the ticks
@@ -137,7 +144,7 @@ export async function resumeDeploy() {
     setRelease(prev => ({
       deploy: {...prev.deploy, summary, finished: true, status: summary.status},
       ...(d.checkOnly && summary.canQuickDeploy && d.info
-        ? {validation: {id: d.id, targetHost: d.targetHost, at: Date.now(), items: d.items, info: d.info, entries: d.entries, level: d.level, noTests: !summary.tests.total}} : {}),
+        ? {validation: validationFrom(d, summary)} : {}),
       ...(!d.checkOnly && summary.success ? staleCompare(prev, d.targetHost) : {}),
       ...(!d.checkOnly && summary.success && d.info && d.info.kind !== "deploy" ? {pendingPlan: null} : {})
     }));
@@ -549,7 +556,11 @@ export function DeployView({goTo}) {
     }
     setAi(null);
     const label = checkOnly ? "Validation" : "Deploy";
-    const base = {label, checkOnly, targetHost: target.host, startedAt: Date.now(), items: count, deletes: delCount, sig: curSig};
+    // The validated package is sent as it was: its own items, deletes and
+    // compare time, whatever is selected on screen now.
+    const deletes = preset ? preset.info.deletes || [] : keysFromMembers(plan.destructive);
+    const since = preset ? preset.since : plan.since || "";
+    const base = {label, checkOnly, targetHost: target.host, startedAt: Date.now(), since, items: preset ? preset.items : count, deletes: deletes.length, sig: curSig};
     setRelease({deploy: {...base, status: "Preparing the package…"}});
     let record = null;
     try {
@@ -563,7 +574,7 @@ export function DeployView({goTo}) {
       }
       const tooBig = sizeProblems(entries, (await writeZipCompressed(entries)).length);
       if (tooBig.length) throw new Error(tooBig.map(p => p.text).join(" "));
-      if (!checkOnly && !(await confirmNoOverwrite(target, [...included, ...keysFromMembers(plan.destructive)], plan.since,
+      if (!checkOnly && !(await confirmNoOverwrite(target, [...included, ...deletes], since,
         x => setRelease({deploy: {...base, status: x}})))) throw new Error("Stopped: the target has newer changes. Compare again before deploying.");
       let ignoreWarnings = false;
       const flowDeletes = preset ? [] : keysFromMembers(plan.destructive).filter(k => splitKey(k).type === "Flow").map(k => splitKey(k).fullName);
@@ -593,7 +604,6 @@ export function DeployView({goTo}) {
           if (!go) throw new Error("Stopped: clear what uses the flows first (" + report.blocked.join(", ") + ").");
         }
       }
-      setRelease({deploy: {...base, entries, status: `Sending to ${target.name}…`}});
       const tests = level === "RunSpecifiedTests" ? runTests.split(/[\s,]+/).filter(Boolean) : [];
       if (level === "RunSpecifiedTests" && !tests.length) throw new Error("Add at least one test class for “Specified tests”.");
       const info = preset ? preset.info : releaseInfo(included);
@@ -607,19 +617,21 @@ export function DeployView({goTo}) {
           if (!go) throw new Error("Stopped: no rollback point was saved.");
         }
       }
-      const id = await startDeploy(target.conn, entries, {checkOnly, testLevel: preset ? preset.level || (isProd ? "Default" : "NoTestRun") : level, runTests: tests, ignoreWarnings});
+      const sentLevel = preset ? preset.level || (isProd ? "Default" : "NoTestRun") : level;
+      await markSending({...base, entries, status: `Sending to ${target.name}…`});
+      const id = await startDeploy(target.conn, entries, {checkOnly, testLevel: sentLevel, runTests: tests, ignoreWarnings});
       watching.add(id);
       setRelease({deploy: {...base, entries, id, status: "Queued in Salesforce…"}});
       // In History from the start: a deploy that outlives this screen can still be checked and rolled back.
       record = await recordRelease({...info, kind: checkOnly ? "validation" : info.kind, deployId: id, success: false,
         status: "InProgress", summary: null, snapshotId}, checkOnly ? null : entries).catch(() => null);
-      setRelease(prev => ({deploy: {...prev.deploy, recordId: record ? record.id : "", info, level: preset ? preset.level || (isProd ? "Default" : "NoTestRun") : level}}));
+      setRelease(prev => ({deploy: {...prev.deploy, recordId: record ? record.id : "", info, level: sentLevel}}));
       const summary = await waitForDeploy(target.conn, id, {
         onUpdate: s => setRelease(prev => ({deploy: {...prev.deploy, summary: s, status: s.stateDetail || s.status}}))
       });
       setRelease(prev => ({
         deploy: {...prev.deploy, summary, finished: true, status: summary.status},
-        validation: checkOnly && summary.canQuickDeploy ? {id, targetHost: target.host, at: Date.now(), items: count, info, entries, level: preset ? preset.level || level : level, noTests: !summary.tests.total} : (checkOnly ? null : prev.validation),
+        validation: checkOnly && summary.canQuickDeploy ? validationFrom({...base, id, info, entries, level: sentLevel}, summary) : (checkOnly ? null : prev.validation),
         ...(!checkOnly && summary.success && plan.mode === "plan" ? {pendingPlan: null} : {}),
         ...(!checkOnly && summary.success ? staleCompare(prev, target.host) : {})
       }));
@@ -640,15 +652,13 @@ export function DeployView({goTo}) {
     if (validation.noTests) {
       // Salesforce only quick-deploys validations that ran tests: send the
       // exact validated files instead (the rollback point is still taken).
-      const ok = await confirmDialog({title: "Deploy the validated package?", message: `Deploy the same ${validation.items} item(s) that passed validation to ${orgLabel(target)}.`, confirmLabel: "Deploy", danger: isProd});
-      if (ok) run(false, {entries: validation.entries, included: validation.info.items, info: validation.info, level: validation.level || (isProd ? "Default" : "NoTestRun")});
+      const ok = await confirmDialog({title: "Deploy the validated package?", message: `Deploy the package that passed validation (${packageText(validation)}) to ${orgLabel(target)}.`, confirmLabel: "Deploy", danger: isProd});
+      if (ok) run(false, {entries: validation.entries, included: validation.info.items, info: validation.info, items: validation.items, since: overwriteBaseline(validation), level: validation.level || (isProd ? "Default" : "NoTestRun")});
       return;
     }
     const ok = await confirmDialog({
       title: "Quick deploy?",
-      message: `Release the validated package (${validation.items} item(s)` +
-        (validation.info && validation.info.deletes && validation.info.deletes.length ? `, and delete ${validation.info.deletes.length} component(s)` : "") +
-        `) to ${orgLabel(target)} now. Tests are not run again.`,
+      message: `Release the validated package (${packageText(validation)}) to ${orgLabel(target)} now. Tests are not run again.`,
       confirmLabel: "Quick deploy", danger: isProd
     });
     if (!ok) return;
@@ -657,8 +667,8 @@ export function DeployView({goTo}) {
     const info = validation.info || releaseInfo([]);
     let record = null;
     try {
-      if (!(await confirmNoOverwrite(target, [...info.items, ...info.deletes], new Date(validation.at).toISOString(),
-        x => setRelease({deploy: {...base, status: x}})))) throw new Error("Stopped: the target changed after the validation. Validate again.");
+      if (!(await confirmNoOverwrite(target, [...info.items, ...info.deletes], overwriteBaseline(validation),
+        x => setRelease({deploy: {...base, status: x}})))) throw new Error("Stopped: the target has newer changes. Compare and validate again.");
       let snapshotId = "";
       try {
         const snap = await takeRollbackPoint(target, [...info.items, ...info.deletes], x => setRelease({deploy: {...base, status: x}}));
@@ -667,6 +677,7 @@ export function DeployView({goTo}) {
         const go = await confirmDialog({title: "No rollback point", message: `Could not save the target's current version (${e.message}). Quick deploy without a rollback point?`, confirmLabel: "Deploy anyway", danger: true});
         if (!go) throw new Error("Stopped: no rollback point was saved.");
       }
+      await markSending({...base, status: `Sending to ${target.name}…`});
       const id = await quickDeploy(target.conn, validation.id);
       watching.add(id);
       setRelease({deploy: {...base, id, status: "Queued in Salesforce…"}});
@@ -750,7 +761,7 @@ export function DeployView({goTo}) {
   };
 
   const s = d && d.summary;
-  const failed = d && d.finished && (d.error || (s && !s.success));
+  const failed = d && d.finished && !d.unknownOutcome && (d.error || (s && !s.success));
   // What was sent, and what the source has that the target lacks (addable).
   const errorContext = {
     deployKeys: (d && d.info && d.info.items) || plan.keys,
@@ -835,7 +846,7 @@ export function DeployView({goTo}) {
     // A finished run for another selection (or org) is history, not this page's result.
     d && d.finished && staleRun && h("div", {className: "insp-hint-strip rel-last-run"},
       `Last run: ${d.label || "Deploy"} to ${orgByHost(d.targetHost) ? orgByHost(d.targetHost).name : d.targetHost || "?"}` +
-      ` · ${d.summary ? d.summary.status : d.error ? "Failed" : "Finished"} · for a different selection. `,
+      ` · ${d.summary ? d.summary.status : d.unknownOutcome ? "Outcome unknown" : d.error ? "Failed" : "Finished"} · for a different selection. `,
       h("button", {className: "field-action-btn", onClick: () => setShowOld(true)}, "Show"), " ",
       h("button", {className: "field-action-btn", onClick: () => setRelease({deploy: null})}, "Dismiss"), " ",
       h("button", {className: "field-action-btn", onClick: () => goTo("history")}, "History")),
@@ -858,7 +869,9 @@ export function DeployView({goTo}) {
         s.components.errors > 0 && h("span", {className: "tr-stat bad"}, `✗ ${s.components.errors} error(s)`),
         s.tests.total > 0 && h("span", {className: "tr-stat" + (s.tests.errors ? " bad" : " ok")}, `Tests ${s.tests.completed}/${s.tests.total}` + (s.tests.errors ? ` · ${s.tests.errors} failed` : "")),
         d.finished && h(FFBadge, {kind: s.success ? "ok" : "err"}, s.status)),
-      d.error && h(FriendlyError, {error: d.error}),
+      d.unknownOutcome ? h("div", {className: "insp-warn"}, h("b", null, "Outcome unknown. "), d.error,
+        orgByHost(d.targetHost) && [" ", h("a", {key: "a", href: setupUrl(orgByHost(d.targetHost).conn, "/lightning/setup/DeployStatus/home"), target: "_blank", rel: "noopener"}, "Open Deployment Status ↗")])
+        : d.error && h(FriendlyError, {error: d.error}),
       s && s.errorMessage && h(FriendlyError, {error: s.errorMessage}),
       d.finished && s && s.success && !d.checkOnly && h("div", {className: "rel-actionbar"},
         h("span", {className: "insp-meta"}, "Flows to activate, assignments, scheduled jobs, secrets: check what the deploy didn’t do."),

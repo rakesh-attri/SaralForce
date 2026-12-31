@@ -66,7 +66,7 @@ export function mergeSandboxes(infos, processes) {
       process: p ? {id: p.Id, status: p.Status || "", group: statusGroup(p.Status), progress: p.CopyProgress == null ? null : Number(p.CopyProgress),
         started: t(p.StartDate), ended: t(p.EndDate), activated: t(p.ActivatedDate), orgId: p.SandboxOrganization || null,
         description: p.Description || ""} : null,
-      history: hist.map(x => ({id: x.Id, status: x.Status, started: t(x.StartDate), ended: t(x.EndDate), activated: t(x.ActivatedDate), progress: x.CopyProgress})),
+      history: hist.map(x => ({id: x.Id, orgId: x.SandboxOrganization || null, status: x.Status, started: t(x.StartDate), ended: t(x.EndDate), activated: t(x.ActivatedDate), progress: x.CopyProgress})),
       lastRefresh,
     };
   }).sort((a, b) => a.name.localeCompare(b.name));
@@ -141,6 +141,35 @@ export function backupMatchesOrg(backup, org) {
   return !!backup.orgHost && String(backup.orgHost).toLowerCase() === String(org.host || "").toLowerCase();
 }
 
+// Every org id this sandbox has had: each refresh makes a new org, and its
+// SandboxProcess (read from production) keeps that org's id.
+export function sandboxOrgIds(row) {
+  const list = [...asList(row && row.history), ...asList(row && row.process)];
+  return new Set(list.map(p => id15(p && p.orgId)).filter(Boolean));
+}
+
+// "acme--uat.sandbox.my.salesforce.com" and "acme--uat.my.salesforce.com" → "acme--uat".
+const hostLabel = host => String(host || "").toLowerCase().split(".")[0];
+
+// How a backup relates to a sandbox (row, managed from prodHost) and to its
+// logged-in org (optional):
+//  "same"     taken from the copy in use now
+//  "earlier"  taken from an earlier copy, proved by the refresh history
+//  "unproven" same sandbox address, but the history doesn't list that org:
+//             shown with its origin, restored only after an explicit yes
+//  ""         another org, or org isn't this sandbox
+export function backupOrigin(backup, {row, prodHost = "", org = null} = {}) {
+  if (!backup) return "";
+  if (org && backupMatchesOrg(backup, org)) return "same";
+  const ids = sandboxOrgIds(row);
+  const host = row ? sandboxHost(row, prodHost) : "";
+  if (org && !ids.has(id15(org.orgId)) && !(host && String(org.host || "").toLowerCase() === host)) return "";
+  if (backup.orgId && ids.has(id15(backup.orgId))) return "earlier";
+  const from = String(backup.orgHost || "").toLowerCase();
+  const sameAddress = (hostLabel(from).includes("--") && hostLabel(from) === hostLabel(host)) || (!!org && !!from && from === String(org.host || "").toLowerCase());
+  return sameAddress ? "unproven" : "";
+}
+
 // Request bodies. form: {name, license, description, autoActivate, apexClassId,
 // groupId, templateId, historyDays, copyChatter, sourceId}.
 export function sandboxBody(form, mode = "create") {
@@ -181,6 +210,31 @@ export function endpointKind(url, {prodHost = ""} = {}) {
   if (dom && host.startsWith(dom + ".")) return "prod";
   if (/(^|[.-])(prod|production|live|api|www)([.-]|$)/.test(host)) return "prod";
   return "unknown";
+}
+
+// The production org's own Salesforce addresses, by My Domain host suffix.
+// (Visualforce hosts also name the package: acme--c.vf.force.com.)
+const MY_DOMAIN_SUFFIXES = ["my.salesforce.com", "lightning.force.com", "my.site.com", "my.salesforce-sites.com", "my.salesforce-setup.com",
+  "my.salesforce-scrt.com", "file.force.com"];
+const PACKAGE_SUFFIXES = ["vf.force.com"];
+const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// Every address of the production org in a text → the sandbox's address of the
+// same kind. Text without one comes back unchanged.
+export function toSandboxHosts(text, prodHost, sbxHost) {
+  const v = String(text || "");
+  const prod = String(prodHost || "").toLowerCase();
+  const sbx = String(sbxHost || "").toLowerCase();
+  if (!v || !prod || !sbx) return v;
+  // A whole host: not the end of a longer name (after %2F is fine), nor the start of one.
+  const whole = body => new RegExp(`(?:(?<=%[0-9a-f]{2})|(?<![\\w.-]))${body}(?![\\w-]|\\.\\w)`, "gi");
+  const [dom] = prod.split(".");
+  const [label, next] = sbx.split(".");
+  const mid = next === "sandbox" ? ".sandbox." : ".";
+  if (!MY_DOMAIN_SUFFIXES.some(s => prod === `${dom}.${s}`) || !label.startsWith(dom + "--")) return v.replace(whole(reEsc(prod)), sbx);
+  return v
+    .replace(whole(`${reEsc(dom)}\\.(${MY_DOMAIN_SUFFIXES.map(reEsc).join("|")})`), (m, suffix) => label + mid + suffix.toLowerCase())
+    .replace(whole(`${reEsc(dom)}--(\\w+)\\.(${PACKAGE_SUFFIXES.map(reEsc).join("|")})`), (m, pkg, suffix) => `${label}--${pkg}${mid}${suffix.toLowerCase()}`);
 }
 
 // Why an active flow could reach real people or systems from a sandbox.

@@ -1,7 +1,7 @@
 // Release Center → History: every validation and deploy, rollback points,
 // org snapshots, drift ("what changed since the snapshot?") and restore.
 import {
-  presetTypes, splitKey, typeLabel, membersFromKeys, classifyComponents, compareCounts, componentsFromZip
+  presetTypes, splitKey, typeLabel, membersFromKeys, compareCounts, componentsFromZip, UNDELETABLE_TYPES
 } from "../../core/deploy.js";
 import {bytesToText, readZip} from "../../core/zip.js";
 import {toSourceFiles} from "../../core/source-format.js";
@@ -9,7 +9,7 @@ import {githubConfig, commitFiles, openPullRequest, listPaths} from "../shared/g
 import {sourcePathType} from "../../core/source-format.js";
 import {deployStatus} from "../shared/deploy-api.js";
 import {queryAll} from "../shared/deploy-api.js";
-import {rollbackPlan, restoreFromDrift, DRIFT_LABELS, formatBytes, trimSummary} from "../../core/release-history.js";
+import {rollbackPlan, restoreFromDrift, snapshotRecord, snapshotCoverage, driftRows, DRIFT_LABELS, formatBytes, trimSummary} from "../../core/release-history.js";
 import {listComponents, loadCatalog} from "../shared/deploy-api.js";
 import {
   listReleases, listSnapshots, deleteRelease, deleteSnapshot, getSnapshot, snapshotComponents, saveSnapshot,
@@ -98,8 +98,15 @@ function ReleaseDetail({r, onRollback, onDelete, onExport, onCommit, onPromote, 
         title: "Put back what the target had before this release"}, "Roll back…")));
 }
 
+// "Apex class A, B; Flow C" for a list of keys, at most `max` names.
+function namesOf(keys, max = 12) {
+  const more = keys.length - max;
+  return groupKeys(keys.slice(0, max)).map(([t, names]) => `${typeLabel(t)} ${names.join(", ")}`).join("; ") + (more > 0 ? ` and ${more} more` : "");
+}
+
 // Snapshot vs the same org now.
 async function driftCompare(snap, onStatus) {
+  const at = new Date().toISOString(); // later changes in the org aren't in this result
   const org = orgByHost(snap.orgHost);
   if (!org) throw new Error(`Log in to ${snap.orgName || snap.orgHost} in this browser first, then press ↻.`);
   onStatus("Reading the snapshot…");
@@ -115,10 +122,11 @@ async function driftCompare(snap, onStatus) {
   const liveKeys = [...live.keys()].filter(k => keepObject(k) && (!scope || scope.has(k)));
   const now = liveKeys.length ? (await retrieveAll(org.conn, liveKeys, org.name, onStatus)).files : new Map();
   const nowComps = componentsFromZip(now, bytesToText);
-  for (const k of liveKeys) if (!nowComps.has(k)) nowComps.set(k, {...splitKey(k), files: {}, raw: {}});
+  // (Settings and standard value sets are assumed, not listed: only what came back exists.)
+  for (const k of liveKeys) if (!nowComps.has(k) && !live.get(k).synthetic) nowComps.set(k, {...splitKey(k), files: {}, raw: {}});
   // Pre-deploy snapshots only hold the touched parts: compare those.
   if (scope) for (const k of [...nowComps.keys()]) if (!scope.has(k)) nowComps.delete(k);
-  return {snap, org, then, rows: classifyComponents(then, nowComps)};
+  return {snap, org, then, at, ...driftRows(snap, then, nowComps, {liveSkipped: live.skipped || []})};
 }
 
 function DriftCard({drift, onClose, goTo}) {
@@ -132,7 +140,7 @@ function DriftCard({drift, onClose, goTo}) {
     if (drift.snap.imported) return;
     const {restore: keys, remove} = restoreFromDrift(drift.rows, sel);
     setRelease({pendingPlan: {
-      kind: "restore", title: `Restore from snapshot · ${drift.org.name}`, since: new Date().toISOString(),
+      kind: "restore", title: `Restore from snapshot · ${drift.org.name}`, since: drift.at,
       detail: `Puts back ${keys.length} component(s) as they were on ${new Date(drift.snap.at).toLocaleString()}` +
         (remove.length ? ` and deletes ${remove.length} added since.` : "."),
       comps: drift.then, keys, destructive: membersFromKeys(remove), targetHost: drift.org.host
@@ -143,18 +151,24 @@ function DriftCard({drift, onClose, goTo}) {
     h(CardHead, {icon: "🧭", title: `Changes since ${drift.snap.label || "snapshot"} · ${drift.org.name}`},
       h("button", {className: "btn btn-secondary btn-sm", onClick: onClose}, "Close")),
     h("div", {className: "sq3-card-sub"}, `Snapshot from ${new Date(drift.snap.at).toLocaleString()} compared with the org now.`),
+    drift.unsaved.length > 0 && h("div", {className: "insp-warn", "data-release-unsaved": ""},
+      h("b", null, `${drift.unsaved.length} component(s) existed when this snapshot was taken, but it has no copy of them. `),
+      "They can't be compared, restored or deleted from here: ", namesOf(drift.unsaved.map(u => u.key)), ".",
+      drift.unsaved.some(u => !u.now) && ` No longer in the org: ${namesOf(drift.unsaved.filter(u => !u.now).map(u => u.key))}.`),
+    drift.skippedTypes.length > 0 && h("div", {className: "insp-warn"}, h("b", null, "Not compared: "),
+      `${drift.skippedTypes.map(typeLabel).join(", ")}. Salesforce could not list these types when the snapshot was taken, or can't now.`),
     h("div", {className: "rel-filters"}, ["changed", "new", "deleted", "same"].map(k => h("button", {
       key: k, type: "button", "aria-pressed": filter[k], className: "insp-chip rel-chip" + (filter[k] ? " on" : ""),
       onClick: () => setFilter({...filter, [k]: !filter[k]})
     }, `${DRIFT_LABELS[k].label} · ${counts[k]}`))),
-    shown.length === 0 ? h("div", {className: "insp-meta"}, counts.changed + counts.new + counts.deleted ? "Nothing matches the filters." : "No drift: the org matches the snapshot.")
+    shown.length === 0 ? h("div", {className: "insp-meta"}, counts.changed + counts.new + counts.deleted ? "Nothing matches the filters." : drift.unsaved.length || drift.skippedTypes.length ? "No drift in what this snapshot holds." : "No drift: the org matches the snapshot.")
       : h("div", {className: "insp-table-wrap rel-table-wrap"},
         h("table", {className: "insp-table rel-table"},
           h("thead", null, h("tr", null, h("th", {className: "rel-cb"}), h("th", null, "Status"), h("th", null, "Type"), h("th", null, "Name"))),
           h("tbody", null, shown.slice(0, 500).map(r => [
             h("tr", {key: r.key, className: "rel-row" + (sel.has(r.key) ? " sel" : ""), onClick: () => setOpen(open === r.key ? null : r.key)},
               h("td", {className: "rel-cb", onClick: e => e.stopPropagation()},
-                r.status !== "same" && h("input", {type: "checkbox", checked: sel.has(r.key), onChange: () => toggle(r.key), "aria-label": "Restore " + r.fullName})),
+                r.status !== "same" && !(r.status === "deleted" && UNDELETABLE_TYPES.has(r.type)) && h("input", {type: "checkbox", checked: sel.has(r.key), onChange: () => toggle(r.key), "aria-label": "Restore " + r.fullName})),
               h("td", null, h(FFBadge, {kind: DRIFT_LABELS[r.status].kind}, DRIFT_LABELS[r.status].label)),
               h("td", {className: "insp-meta"}, typeLabel(r.type)),
               h("td", {className: "rel-name"}, (open === r.key ? "▾ " : "▸ ") + r.fullName)),
@@ -229,6 +243,7 @@ export function HistoryView({goTo}) {
   const [space, setSpace] = React.useState(null);
   const [err, setErr] = React.useState("");
   const [msg, setMsg] = React.useState("");
+  const [warn, setWarn] = React.useState("");
   const [orgFilter, setOrgFilter] = React.useState("");
   const [showValidations, setShowValidations] = React.useState(false);
   const [open, setOpen] = React.useState(null);
@@ -277,7 +292,7 @@ export function HistoryView({goTo}) {
   React.useEffect(() => { load(); }, [st.historyTick]);
 
   const work = async (fn) => {
-    setBusy(true); setErr(""); setMsg("");
+    setBusy(true); setErr(""); setMsg(""); setWarn("");
     try { await fn(); } catch (e) { setErr(e.message || String(e)); } finally { setBusy(false); setStatus(""); }
   };
 
@@ -370,11 +385,13 @@ export function HistoryView({goTo}) {
     const comps = await snapshotComponents(s.id);
     const types = new Set(s.types && s.types.length ? s.types : (s.keys || []).map(k => splitKey(k).type));
     const newPaths = new Set([...toSourceFiles(comps, "").keys()]);
-    // A full snapshot replaces the branch's files of those types: what the org no longer has goes.
+    const {covers} = snapshotCoverage(s, comps);
+    // A full snapshot replaces the branch's files of those types: what the org no longer has goes
+    // (not what the snapshot merely failed to save).
     const onBranch = s.types && s.types.length && cfg ? await listPaths(cfg) : new Set();
     if (onBranch.truncated) throw new Error("This repository is too large for GitHub to list in one request, so SaralForce cannot tell which files the snapshot replaces. Nothing was committed.");
     const deletePaths = s.types && s.types.length && cfg
-      ? [...onBranch].filter(p => { const t = sourcePathType(p); return t && types.has(t.type) && !newPaths.has(p); })
+      ? [...onBranch].filter(p => { const t = sourcePathType(p); return t && types.has(t.type) && !newPaths.has(p) && covers(t.type, t.fullName); })
         .map(p => (cfg.base ? cfg.base.replace(/^\/+|\/+$/g, "") + "/" : "") + p)
       : [];
     const res = await pushToGit(comps, `Snapshot of ${s.orgName} (${new Date(s.at).toLocaleString()}) · ${(s.keys || []).length} component(s)`,
@@ -405,13 +422,15 @@ export function HistoryView({goTo}) {
     const types = presetTypes(snapPresets);
     if (!types.length) throw new Error("Pick at least one kind of metadata.");
     const list = await listComponents(org.conn, types, {onProgress: (n, of) => setStatus(`Listing ${org.name}… ${n}/${of}`)});
-    const skipped = list.skipped || [];
-    const keys = [...list.keys()].filter(keepObject);
-    const {files} = keys.length ? await retrieveAll(org.conn, keys, org.name, setStatus) : {files: new Map()};
+    for (const k of [...list.keys()]) if (!keepObject(k)) list.delete(k);
+    const {files} = list.size ? await retrieveAll(org.conn, [...list.keys()], org.name, setStatus) : {files: new Map()};
     setStatus("Saving…");
+    const rec = snapshotRecord(list, componentsFromZip(files, bytesToText));
+    const skipped = rec.skippedTypes;
     const snap = await saveSnapshot({orgHost: org.host, orgName: org.name, kind: "manual",
-      label: `Snapshot ${new Date().toLocaleDateString()}`, keys, missing: [], types}, files);
-    setMsg(`Saved a snapshot of ${keys.length} component(s) from ${org.name} (${formatBytes(snap.size)}).` +
+      label: `Snapshot ${new Date().toLocaleDateString()}`, ...rec, missing: [], types}, files);
+    if (rec.notSaved.length) setWarn(`${rec.notSaved.length} component(s) could not be retrieved, so this snapshot has no copy of them: ${namesOf(rec.notSaved)}.`);
+    setMsg(`Saved a snapshot of ${rec.keys.length - rec.notSaved.length} component(s) from ${org.name} (${formatBytes(snap.size)}).` +
       (skipped.length ? ` Not included (Salesforce could not list them here): ${skipped.map(typeLabel).join(", ")}.` : ""));
     await load();
   });
@@ -459,6 +478,7 @@ export function HistoryView({goTo}) {
         h("label", {className: "sq3-check"}, h("input", {type: "checkbox", checked: showValidations, onChange: e => setShowValidations(e.target.checked)}), " Show validations")),
       err && h("div", {className: "insp-error"}, err),
       msg && h("div", {className: "insp-status-ok"}, msg),
+      warn && h("div", {className: "insp-warn", "data-release-notsaved": ""}, warn),
       busy && status && h("div", {className: "tr-progress"},
         h("div", {className: "cov-progress"}, h("div", {className: "cov-progress-fill"})),
         h("span", {className: "insp-meta"}, status)),
@@ -527,7 +547,8 @@ export function HistoryView({goTo}) {
               h("td", null, usedBy ? `Before ${usedBy.version}` : s.label, s.kind === "pre-deploy" && h("span", {className: "insp-meta"}, " · rollback point")),
               h("td", null, s.orgName),
               h("td", {className: "insp-meta"}, fmtWhen(s.at)),
-              h("td", null, (s.keys || []).length),
+              h("td", null, (s.keys || []).length - (s.notSaved || []).length,
+                (s.notSaved || []).length > 0 && h("span", {className: "insp-warn", title: namesOf(s.notSaved)}, ` · ${s.notSaved.length} not saved`)),
               h("td", {className: "insp-meta"}, formatBytes(s.size)),
               h("td", {className: "rel-snap-actions"},
                 h("button", {className: "field-action-btn", disabled: busy, onClick: () => compareSnap(s)}, "Compare with now"),

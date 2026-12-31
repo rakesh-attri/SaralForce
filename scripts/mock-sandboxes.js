@@ -19,6 +19,9 @@ function reset() {
     {Id: "0GQ000000000004AAA", SandboxName: "QA", LicenseType: "DEVELOPER PRO", Description: "QA automation", AutoActivate: true, CreatedDate: iso(now - 90 * DAY)},
   ];
   procs = [
+    // Before its last refresh, Dev was another org (every refresh makes a new one).
+    {Id: "0GR000000000000AAA", SandboxInfoId: infos[0].Id, Status: "Completed", CopyProgress: 100, StartDate: iso(now - 150 * DAY), EndDate: iso(now - 149 * DAY),
+      ActivatedDate: iso(now - 149 * DAY), SandboxOrganization: "00D5g000000Dem0", CreatedDate: iso(now - 150 * DAY)},
     {Id: "0GR000000000001AAA", SandboxInfoId: infos[0].Id, Status: "Completed", CopyProgress: 100, StartDate: iso(now - 49 * DAY), EndDate: iso(now - 48.6 * DAY),
       ActivatedDate: iso(now - 48 * DAY), SandboxOrganization: "00D5g000000DemoAAA", CreatedDate: iso(now - 49 * DAY)},
     {Id: "0GR000000000002AAA", SandboxInfoId: infos[1].Id, Status: "Completed", CopyProgress: 100, StartDate: iso(now - 54 * DAY), EndDate: iso(now - 54 * DAY),
@@ -26,7 +29,7 @@ function reset() {
     {Id: "0GR000000000003AAA", SandboxInfoId: infos[2].Id, Status: "Completed", CopyProgress: 100, StartDate: iso(now - 120 * DAY), EndDate: iso(now - 118 * DAY),
       ActivatedDate: iso(now - 118 * DAY), SandboxOrganization: "00D5g000000UatAAA", CreatedDate: iso(now - 120 * DAY)},
     {Id: "0GR000000000004AAA", SandboxInfoId: infos[2].Id, Status: "Pending Activation", CopyProgress: 100, StartDate: iso(now - 2 * DAY), EndDate: iso(now - 0.3 * DAY),
-      SandboxOrganization: "00D5g000000UatAAA", CreatedDate: iso(now - 2 * DAY)},
+      SandboxOrganization: "00D5g000000UatNEW", CreatedDate: iso(now - 2 * DAY)},
     {Id: "0GR000000000005AAA", SandboxInfoId: infos[3].Id, Status: "Processing", CopyProgress: 40, StartDate: iso(now - 0.05 * DAY),
       SandboxOrganization: null, CreatedDate: iso(now - 0.05 * DAY)},
   ];

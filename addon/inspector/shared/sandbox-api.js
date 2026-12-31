@@ -4,7 +4,8 @@
 import {apiVersion} from "../../inspector.js";
 import {queryAll as connQuery, listComponents, loadCatalog} from "./deploy-api.js";
 import {retrieveAll, keepObject} from "../tabs/release-compare.js";
-import {presetTypes} from "../../core/deploy.js";
+import {presetTypes, componentsFromZip} from "../../core/deploy.js";
+import {snapshotRecord} from "../../core/release-history.js";
 import {saveSnapshot, saveBytes, loadBytes, saveBackup} from "./release-store.js";
 import {ffBulkQueryCreate, ffBulkQueryStatus, ffBulkQueryResults, ffBulkPoll} from "./bulk-api.js";
 import {mergeCsvChunks} from "../../core/bulk.js";
@@ -12,7 +13,7 @@ import {parseCsv} from "../../core/csv.js";
 import {textToBytes, bytesToText} from "../../core/zip.js";
 import {escapeSoqlString} from "../../core/soql.js";
 import {executeAnonymous, deactivateFlows} from "./manual-actions.js";
-import {mergeSandboxes, backupMatchesOrg, restoreOrder, restoreRecord, addIds, isInvalidEmail, stripInvalid, endpointKind, flowOutsideReasons} from "../../core/sandboxes.js";
+import {mergeSandboxes, backupMatchesOrg, backupOrigin, toSandboxHosts, restoreOrder, restoreRecord, addIds, isInvalidEmail, stripInvalid, endpointKind, flowOutsideReasons} from "../../core/sandboxes.js";
 
 const T = `/services/data/v${apiVersion}/tooling`;
 const rest = (conn, path, opts = {}) => conn.client.request(path, {useCache: false, ...opts});
@@ -108,20 +109,24 @@ async function bulkExport(conn, soqlText, {signal, onTick} = {}) {
   return mergeCsvChunks(chunks);
 }
 
-// org: a SandShift org (the sandbox). → saved backup row.
+// org: a SandShift org (the sandbox). → saved backup row (notSaved: listed
+// metadata whose content Salesforce didn't return).
 export async function backupSandbox(org, {sandboxName, objects = [], metadata = true, presets = ["apex", "ui", "flows", "objects", "security"], onStatus = () => {}, signal} = {}) {
   let snapshotId = null;
   let metaCount = 0;
+  let notSaved = [];
   if (metadata) {
     onStatus("Listing metadata…");
     await loadCatalog(org.conn);
     const list = await listComponents(org.conn, presetTypes(presets), {onProgress: (n, of) => onStatus(`Listing metadata… ${n}/${of}`)});
-    const keys = [...list.keys()].filter(keepObject);
-    const {files} = keys.length ? await retrieveAll(org.conn, keys, org.name, s => onStatus(s), {signal}) : {files: new Map()};
+    for (const k of [...list.keys()]) if (!keepObject(k)) list.delete(k);
+    const {files} = list.size ? await retrieveAll(org.conn, [...list.keys()], org.name, s => onStatus(s), {signal}) : {files: new Map()};
+    const rec = snapshotRecord(list, componentsFromZip(files, bytesToText));
     const snap = await saveSnapshot({orgHost: org.host, orgName: org.name, kind: "pre-refresh", label: `Before refresh · ${sandboxName || org.name}`,
-      keys, missing: [], types: presetTypes(presets)}, files);
+      ...rec, missing: [], types: presetTypes(presets)}, files);
     snapshotId = snap.id;
-    metaCount = keys.length;
+    notSaved = rec.notSaved;
+    metaCount = rec.keys.length - notSaved.length;
   }
   const data = [];
   for (const object of objects) {
@@ -137,7 +142,7 @@ export async function backupSandbox(org, {sandboxName, objects = [], metadata = 
     data.push({object, label: d.label || object, rows, blobId, fields, refs, bytes: csv.length});
   }
   const size = data.reduce((s, x) => s + x.bytes, 0);
-  return saveBackup({sandbox: sandboxName || org.name, orgId: org.orgId || "", orgHost: org.host, orgName: org.name, snapshotId, metaCount, data, size});
+  return saveBackup({sandbox: sandboxName || org.name, orgId: org.orgId || "", orgHost: org.host, orgName: org.name, snapshotId, metaCount, notSaved, data, size});
 }
 
 // Rows of a backed-up object (header row → objects).
@@ -151,8 +156,11 @@ export async function backupRows(item) {
 
 // Data restore: parents first, new ids remapped into later lookups.
 // → [{object, inserted, failed, errors: [{row, message}]}]
-export async function restoreData(org, backup, {objects, maxRows = 50000, onStatus = () => {}, signal} = {}) {
-  if (!backupMatchesOrg(backup, org)) throw new Error(`This backup was taken from ${backup.orgName || backup.orgHost || "another org"}, not ${org.host}: it can only be restored there.`);
+// row + prodHost (the sandbox and its production) let a backup from before a
+// refresh through; originConfirmed: the user accepted one the history can't prove.
+export async function restoreData(org, backup, {row = null, prodHost = "", originConfirmed = false, objects, maxRows = 50000, onStatus = () => {}, signal} = {}) {
+  const origin = row ? backupOrigin(backup, {row, prodHost, org}) : backupMatchesOrg(backup, org) ? "same" : "";
+  if (!origin || (origin === "unproven" && !originConfirmed)) throw new Error(`This backup was taken from ${backup.orgName || backup.orgHost || "another org"}, not ${org.host}: it can only be restored there.`);
   const items = backup.data.filter(d => !objects || objects.includes(d.object));
   const order = restoreOrder(items.map(d => ({name: d.object, refs: d.refs})));
   const idMap = new Map();
@@ -251,8 +259,9 @@ export async function endpoints(org, prodHost) {
   ].map(x => ({...x, looks: endpointKind(x.url, {prodHost})}));
 }
 
-// Custom setting values that contain the production domain.
-export async function prodUrlSettings(org, prodHost) {
+// Custom setting values that contain the production domain. fixable: holds one
+// of its Salesforce addresses, which has a sandbox counterpart.
+export async function prodUrlSettings(org, prodHost, sandboxHost = org.host) {
   const res = await rest(org.conn, `/services/data/v${apiVersion}/sobjects/`);
   const settings = (res.sobjects || []).filter(o => o.customSetting && /__c$/.test(o.name)).slice(0, 40);
   const host = String(prodHost || "").toLowerCase();
@@ -267,16 +276,21 @@ export async function prodUrlSettings(org, prodHost) {
     for (const r of rows) {
       for (const f of textFields) {
         const v = String(r[f] || "");
-        if (v && dom && v.toLowerCase().includes(dom) && !/--|sandbox/i.test(v)) out.push({object: s.name, label: s.label, id: r.Id, name: r.Name, field: f, value: v});
+        if (!v || !dom) continue;
+        const fixable = toSandboxHosts(v, host, sandboxHost) !== v;
+        if (fixable || (v.toLowerCase().includes(dom) && !/--|sandbox/i.test(v))) out.push({object: s.name, label: s.label, id: r.Id, name: r.Name, field: f, value: v, fixable});
       }
     }
   }
   return out;
 }
+// → each item with ok (saved with a new value) or unchanged (nothing to replace,
+// not sent) or message (Salesforce refused it).
 export async function replaceSettingValues(org, items, sandboxHost, prodHost) {
   const log = [];
   for (const it of items) {
-    const value = it.value.split(prodHost).join(sandboxHost);
+    const value = toSandboxHosts(it.value, prodHost, sandboxHost);
+    if (value === it.value) { log.push({...it, ok: false, unchanged: true}); continue; }
     try {
       await rest(org.conn, `/services/data/v${apiVersion}/sobjects/${it.object}/${it.id}`, {method: "PATCH", body: {[it.field]: value}});
       log.push({...it, ok: true, value});

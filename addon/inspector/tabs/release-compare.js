@@ -28,6 +28,12 @@ export function keepObject(key) {
   return type !== "CustomObject" || /__/.test(fullName);
 }
 
+// Retrieve notes worth showing. Standard value sets are asked for by every
+// documented name, so "cannot be found" only means this org doesn't have it.
+export function realProblems(messages) {
+  return messages.filter(p => p.problem && !/'StandardValueSet'.*cannot be found/i.test(p.problem));
+}
+
 // onStatus(text, percent): percent runs from `from` to `to` across the parts
 // (Salesforce reports no counts while it retrieves, so each poll creeps on).
 export async function retrieveAll(conn, keys, label, onStatus, {from = 0, to = 100, signal} = {}) {
@@ -40,7 +46,7 @@ export async function retrieveAll(conn, keys, label, onStatus, {from = 0, to = 1
     onStatus(`Retrieving ${keys.length.toLocaleString()} component(s) from ${label}${parts.length > 1 ? ` (part ${i + 1} of ${parts.length})` : ""}…`, pct(0));
     const res = await retrieve(conn, parts[i], {signal, onProgress: s => onStatus(`Retrieving from ${label}${parts.length > 1 ? ` (part ${i + 1} of ${parts.length})` : ""}… ${s}`, pct(++polls))});
     mergeZipFiles(files, res.files, bytesToText);
-    problems.push(...res.messages);
+    problems.push(...realProblems(res.messages));
     onStatus(`Retrieved part ${i + 1} of ${parts.length} from ${label}`, Math.round(from + (to - from) * ((i + 1) / parts.length)));
   }
   return {files, problems};
@@ -81,20 +87,30 @@ async function compareFromGit(src, tgt, {presets, onStatus, only, signal}) {
   const t = common.length ? await retrieveAll(tgt.conn, common, tgt.name, onStatus, {from: 45, to: 92, signal}) : {files: new Map(), problems: []};
   onStatus("Comparing…", 95);
   const targetComps = componentsFromZip(t.files, bytesToText);
-  for (const k of common) if (!targetComps.has(k)) targetComps.set(k, {...splitKey(k), files: {}, raw: {}});
-  for (const k of tgtList.keys()) if (!targetComps.has(k) && !sourceComps.has(k)) targetComps.set(k, {...splitKey(k), files: {}, raw: {}});
+  // (Settings and standard value sets are assumed, not listed: only what a retrieve returned exists.)
+  for (const k of common) if (!targetComps.has(k) && !tgtList.get(k).synthetic) targetComps.set(k, {...splitKey(k), files: {}, raw: {}});
+  for (const k of tgtList.keys()) if (!targetComps.has(k) && !sourceComps.has(k) && !tgtList.get(k).synthetic) targetComps.set(k, {...splitKey(k), files: {}, raw: {}});
   // Only compare what the branch holds plus target-only items of the same types.
   for (const k of [...targetComps.keys()]) if (!sourceComps.has(k) && !tgtList.has(k)) targetComps.delete(k);
   const info = Object.fromEntries([...tgtList.entries()].map(([k, v]) => [k, {by: v.lastModifiedByName, at: v.lastModifiedDate}]));
   const rows = classifyComponents(sourceComps, targetComps, {targetInfo: info});
-  return {sourceHost: src.host, targetHost: tgt.host, rows, sourceComps, edges: [], at: new Date().toISOString(), problems: t.problems.filter(p => p.problem), since: "",
+  return {sourceHost: src.host, targetHost: tgt.host, rows, sourceComps, edges: [], problems: t.problems, since: "",
     skipped: {source: [], target: tgtList.skipped || []},
     git: {truncated: !!comps.truncated, dropped: comps.skipped || [], ignored: comps.ignored || 0}};
 }
 
+// at: when the compare STARTED. Anything changed in the target from then on may
+// not be in the result, so the overwrite check before a deploy counts from here.
+export async function stampCompare(work) {
+  const at = new Date().toISOString();
+  return {...await work(), at};
+}
+
+export const runCompare = opts => stampCompare(() => compareOrgs(opts));
+
 // from / to: "YYYY-MM-DD" in the org's zone ("" = open). Items changed in the
 // source in that range are compared; items without a usable date stay in.
-export async function runCompare({presets = [ALL_TYPES], from = "", to = "", since = "", onStatus, signal}) {
+async function compareOrgs({presets = [ALL_TYPES], from = "", to = "", since = "", onStatus, signal}) {
   from = from || since;
   const ranged = !!(from || to);
   const st = releaseState();
@@ -145,7 +161,7 @@ export async function runCompare({presets = [ALL_TYPES], from = "", to = "", sin
   const sourceComps = componentsFromZip(s.files, bytesToText);
   const targetComps = componentsFromZip(t.files, bytesToText);
   // Listed but not in a zip (e.g. empty folders): keep presence for status.
-  // (Settings are assumed, not listed: only what a retrieve returned exists.)
+  // (Settings and standard value sets are assumed, not listed: only what a retrieve returned exists.)
   const real = (list, k) => !(list.get(k) || {}).synthetic;
   for (const k of srcKeys) if (!sourceComps.has(k) && real(srcList, k)) sourceComps.set(k, {...splitKey(k), files: {}, raw: {}});
   for (const k of common) if (!targetComps.has(k) && real(tgtList, k)) targetComps.set(k, {...splitKey(k), files: {}, raw: {}});
@@ -158,8 +174,8 @@ export async function runCompare({presets = [ALL_TYPES], from = "", to = "", sin
     onStatus("Checking dependencies…", 97);
     edges = await dependencyEdges(src.conn, rows);
   } catch (e) { /* MetadataComponentDependency is optional */ }
-  return {sourceHost: src.host, targetHost: tgt.host, rows, sourceComps, edges, at: new Date().toISOString(),
-    problems: [...s.problems, ...t.problems].filter(p => p.problem), from, to, since: from || "",
+  return {sourceHost: src.host, targetHost: tgt.host, rows, sourceComps, edges,
+    problems: [...s.problems, ...t.problems], from, to, since: from || "",
     skipped: {source: srcList.skipped || [], target: tgtList.skipped || []}};
 }
 

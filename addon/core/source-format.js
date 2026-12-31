@@ -2,7 +2,7 @@
 // so releases and snapshots can be committed to Git and a Git branch can be
 // deployed. Pure: works on components (deploy.js componentsFromZip shape)
 // and plain file maps.
-import {TYPE_BY_NAME, METADATA_TYPES, assembleParentFile, componentsFromZip, compKey, pathToComponent, topLevelElements} from "./deploy.js";
+import {TYPE_BY_NAME, METADATA_TYPES, assembleParentFile, componentsFromZip, compKey, pathToComponent, typeForPath, topLevelElements} from "./deploy.js";
 
 // Parent files kept whole in source format (workflows, sharing rules…):
 // their children are put back into one file.
@@ -264,7 +264,7 @@ export function sourceToMdapi(files, decode, {ignore = null} = {}) {
       mdapi.set(path.replace(`.${folderSuffix}-meta.xml`, "-meta.xml"), bytes);
       continue;
     }
-    const def = METADATA_TYPES.find(t => t.dir === parts[0]);
+    const def = typeForPath(path);
     if (def && !def.meta && !def.bundle && path.endsWith("-meta.xml")) mdapi.set(path.replace(/-meta\.xml$/, ""), bytes);
     else mdapi.set(path, bytes);
   }
@@ -324,7 +324,7 @@ export function sourcePathType(rel) {
     const def = METADATA_TYPES.find(t => t.dir === parts[0]);
     return def ? {type: def.name, fullName: parts[1].replace(`.${folderSuffix}-meta.xml`, "")} : null;
   }
-  const def = METADATA_TYPES.find(t => t.dir === parts[0]);
+  const def = typeForPath(rel);
   const mdapi = def && !def.meta && !def.bundle ? rel.replace(/-meta\.xml$/, "") : rel;
   return pathToComponent(mdapi);
 }

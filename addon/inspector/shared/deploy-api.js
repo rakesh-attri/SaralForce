@@ -7,6 +7,7 @@ import {soapPostDom} from "../../builder/metadata-soap.js";
 import {escXml} from "../../builder/metadata-xml.js";
 import {domLocal, domChildren, domFind} from "../../builder/metadata-dom.js";
 import {chunk, keepListRow, compKey, TYPE_BY_NAME, summarizeDeployResult, registerTypes, settingsMembers} from "../../core/deploy.js";
+import {STANDARD_VALUE_SETS} from "../../core/standard-value-sets.js";
 import {readZip, base64ToBytes, bytesToBase64, writeZipCompressed} from "../../core/zip.js";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -189,15 +190,19 @@ export async function listMetadata(conn, queries, {signal, onProgress, includeMa
 
 // Lists the given types, walking folders for folder-based types.
 // Returns Map(compKey → {type, fullName, lastModifiedDate, lastModifiedByName, …}).
+// synthetic: true marks a name that is assumed, not listed: only what a
+// retrieve returns exists.
 export async function listComponents(conn, types, {signal, onProgress, includeManaged = false} = {}) {
   const plain = [];
   const folderTypes = [];
-  const settings = [];
+  const assumed = [];
   for (const t of types) {
     const def = TYPE_BY_NAME[t];
     if (!def || def.hidden) continue;
     // Can't be listed: every setting the org knows, retrieved to see which exist.
-    if (t === "Settings") settings.push(...settingsMembers().map(n => ({type: "Settings", fullName: n, synthetic: true})));
+    if (t === "Settings") assumed.push(...settingsMembers().map(n => ({type: "Settings", fullName: n, synthetic: true})));
+    // listMetadata answers with an empty list for these: every documented one, by name.
+    else if (t === "StandardValueSet") assumed.push(...STANDARD_VALUE_SETS.map(n => ({type: t, fullName: n, synthetic: true})));
     else if (def.folder) folderTypes.push(def); else plain.push({type: t});
   }
   const queries = plain.slice();
@@ -223,7 +228,7 @@ export async function listComponents(conn, types, {signal, onProgress, includeMa
   const rows = await listMetadata(conn, real, {signal, onProgress, includeManaged});
   for (const s of rows.skipped) skippedTypes.add(s.type);
   for (const q of queries) if (q.folderRow) rows.push(q.folderRow);
-  rows.push(...settings);
+  rows.push(...assumed);
   const out = new Map();
   out.skipped = [...skippedTypes].sort();
   for (const r of rows) {
