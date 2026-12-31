@@ -1,7 +1,7 @@
 # Graph Report - sf-object-creator  (2026-12-28)
 
 ## Corpus Check
-- 301 files · ~459,342 words
+- 301 files · ~459,559 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 9 file(s) not represented in the graph (top: .css 5, (none) 3, .csv 1)
 
@@ -583,7 +583,7 @@ Nodes (7): MIN_PIN, pinError(), App(), later(), save(), close(), send()
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Architecture layout` connect `tabs/metadata.js` to `button.js`, `ai-fallback.test.js`, `SaralForce browser extension`, `llm-service.js`, `background.js`, `inspector.js`, `object-creator.js`, `manifest.json`?**
-  _High betweenness centrality (0.055) - this node is a cross-community bridge._
+  _High betweenness centrality (0.047) - this node is a cross-community bridge._
 - **Are the 11 inferred relationships involving `DeployView()` (e.g. with `bytesToText()` and `FFBadge()`) actually correct?**
   _`DeployView()` has 11 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `RFC-4180`, `sessionError`, `Access (Compare, Sharing, Risky, Approvals)` to the rest of the system?**
@@ -591,8 +591,8 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `release-sandboxes.js` be split into smaller, more focused modules?**
   _Cohesion score 0.05879120879120879 - nodes in this community are weakly interconnected._
 - **Why does `confirmDialog()` connect `logs.js` to `release-sandboxes.js`, `ai-flows-ui.js`, `release-deploy.js`, `tabs/metadata.js`, `org-logins-ui.js`, `ref_node_assert`, `ai-builder-ui.js`, `release-manual.js`, `metadata-deploy.js`, `coverage-run.js`, `export.js`, `release-state.js`, `tabs/org-guide.js`, `tabs/access.js`, `release.js`, `ai-usage.js`?**
-  _High betweenness centrality (0.034) - this node is a cross-community bridge._
+  _High betweenness centrality (0.030) - this node is a cross-community bridge._
 - **Should `deploy.js` be split into smaller, more focused modules?**
   _Cohesion score 0.04667268894911172 - nodes in this community are weakly interconnected._
 - **Why does `apiVersion` connect `logs.js` to `release-sandboxes.js`, `app-tabs.js`, `release-deploy.js`, `useFfSession`, `ref_node_assert`, `tabs/soql.js`, `apex.js`, `coverage-run.js`, `release.js`, `omnistudio.js`, `metadata-views.js`, `tabs/metadata.js`, `release-impact.js`, `metadata-deploy.js`, `metadata-save.js`, `access-data.js`, `ai-builder-api.js`, `inspector.js`, `object-creator.js`, `export.js`, `analytics-api.js`, `ai-flows-ui.js`, `deploy-api.js`, `ai-flows-api.js`?**
-  _High betweenness centrality (0.032) - this node is a cross-community bridge._
+  _High betweenness centrality (0.029) - this node is a cross-community bridge._

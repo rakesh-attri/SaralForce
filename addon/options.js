@@ -41,13 +41,15 @@ const MODEL_DESCRIPTIONS = {
   "gpt-5.4": "GPT-5.4",
   "gpt-5.4-mini": "GPT-5.4 mini - Efficient",
   // Claude
-  "claude-sonnet-5-5": "Recommended - Speed and intelligence for everyday work",
-  "claude-opus-5-5": "Most capable Opus - Complex reasoning and coding",
+  "claude-sonnet-5-6": "Recommended - Speed and intelligence for everyday work",
+  "claude-opus-5-6": "Most capable Opus - Complex reasoning and coding",
   "claude-haiku-5-5": "Fastest and lowest cost",
   "claude-fable-5-2": "Most capable tier - Demanding, long-horizon work",
+  "claude-sonnet-5-5": "Previous Sonnet",
+  "claude-opus-5-5": "Previous Opus",
   "claude-fable-5-1": "Previous Fable",
-  "claude-sonnet-5": "Previous Sonnet",
-  "claude-opus-5": "Previous Opus",
+  "claude-sonnet-5": "Older Sonnet",
+  "claude-opus-5": "Older Opus",
   "claude-opus-4-8": "Older Opus",
   "claude-haiku-4-5": "Older Haiku",
   // Gemini
@@ -502,7 +504,7 @@ class OptionsApp extends React.Component {
             }, modelsMessage),
             h("p", {className: "opt-help"},
               provider === "openrouter"
-                ? "Use an OpenRouter model ID (vendor/model), e.g. openai/gpt-6-luna or anthropic/claude-sonnet-5.5."
+                ? "Use an OpenRouter model ID (vendor/model), e.g. openai/gpt-6-luna or anthropic/claude-sonnet-5.6."
                 : "Pick a suggestion or type any model ID. Refresh list shows the models your key can use.")),
 
           h("div", {className: "opt-actions", "data-tour": "settings-actions"},

@@ -1,6 +1,6 @@
 // Release history logic: versions, rollback plans, drift labels, sizes.
 // Pure: storage lives in inspector/shared/release-store.js.
-import {splitKey, TYPE_BY_NAME} from "./deploy.js";
+import {splitKey, compKey, TYPE_BY_NAME, UNDELETABLE_TYPES, classifyComponents} from "./deploy.js";
 
 // Next version label for a target org: v1, v2… (real deploys only).
 export function nextVersion(releases, targetHost) {
@@ -26,8 +26,8 @@ export function rollbackPlan(release, snapshotKeys, missing) {
   const unknown = [];
   for (const k of release.items || []) {
     if (has(k)) restore.push(real(k));
-    // Settings can't be deleted; they are put back from the snapshot or left as they are.
-    else if (wasMissing.has(k.toLowerCase()) && splitKey(k).type !== "Settings") remove.push(k);
+    // Settings and standard value sets can't be deleted; they are put back from the snapshot or left as they are.
+    else if (wasMissing.has(k.toLowerCase()) && !UNDELETABLE_TYPES.has(splitKey(k).type)) remove.push(k);
     else unknown.push(k);
   }
   for (const k of release.deletes || []) {
@@ -60,13 +60,73 @@ export const DRIFT_LABELS = {
   same: {kind: "off", label: "Same"}
 };
 
-// Restoring selected drift rows: put back removed / changed ones, delete added ones.
+// ── What a snapshot holds ─────────────────────────────────────────────
+const lc = k => String(k).toLowerCase();
+
+// listed: listComponents result; comps: what the retrieve returned.
+//  keys: everything that existed; notSaved: the part whose content didn't come
+//  back; skippedTypes: types Salesforce couldn't list.
+// Names that are only assumed (settings, standard value sets) exist when a
+// retrieve returned them.
+export function snapshotRecord(listed, comps) {
+  const have = new Set([...comps.keys()].map(lc));
+  const keys = [...listed.keys()].filter(k => have.has(lc(k)) || !(listed.get(k) || {}).synthetic);
+  return {keys, notSaved: keys.filter(k => !have.has(lc(k))), skippedTypes: listed.skipped || []};
+}
+
+// What a snapshot can't speak for. Worked out from its keys and files, so
+// snapshots saved before notSaved / skippedTypes were recorded work too.
+//  gaps: keys that existed but have no saved content
+//  skipped: types it doesn't cover
+//  covers(type, fullName): is "not in the snapshot" proof that it didn't exist?
+export function snapshotCoverage(snap, comps, {liveSkipped = []} = {}) {
+  const have = new Set([...comps.keys()].map(lc));
+  const missing = new Set((snap.missing || []).map(lc));
+  const keys = snap.keys || [];
+  const gaps = keys.filter(k => !have.has(lc(k)) && !missing.has(lc(k)));
+  const skipped = new Set([...(snap.skippedTypes || []), ...liveSkipped]);
+  // Older snapshots picked these types but had no way to list them.
+  for (const t of snap.types || []) if (UNDELETABLE_TYPES.has(t) && !keys.some(k => splitKey(k).type === t)) skipped.add(t);
+  const gapSet = new Set(gaps.map(lc));
+  const covers = (type, fullName) => {
+    if (skipped.has(type)) return false;
+    if (fullName === "*") return !gaps.some(k => splitKey(k).type === type);
+    if (gapSet.has(lc(compKey(type, fullName)))) return false;
+    // A field of an object that wasn't saved: unknown too.
+    const parent = (TYPE_BY_NAME[type] || {}).parent;
+    return !(parent && gapSet.has(lc(compKey(parent, String(fullName).split(".")[0]))));
+  };
+  return {gaps, skipped, covers};
+}
+
+// Snapshot (then) against the org now. Only what the snapshot can speak for
+// becomes a row; unsaved: [{key, now: still in the org?}] can't be compared.
+export function driftRows(snap, then, now, {liveSkipped = []} = {}) {
+  const {gaps, skipped, covers} = snapshotCoverage(snap, then, {liveSkipped});
+  const byCase = new Map([...then.keys()].map(k => [lc(k), k]));
+  const live = new Set([...now.keys()].map(lc));
+  const ok = k => { const {type, fullName} = splitKey(k); return covers(type, fullName); };
+  const thenIn = new Map([...then].filter(([k]) => !skipped.has(splitKey(k).type)));
+  const nowIn = new Map([...now].filter(([k]) => byCase.has(lc(k)) ? thenIn.has(byCase.get(lc(k))) : ok(k)).map(([k, c]) => [byCase.get(lc(k)) || k, c]));
+  return {
+    rows: classifyComponents(thenIn, nowIn),
+    unsaved: gaps.map(k => ({key: k, now: live.has(lc(k))})).filter(u => {
+      const {type} = splitKey(u.key);
+      // Older snapshots list every setting name, there or not.
+      return !skipped.has(type) && (u.now || !UNDELETABLE_TYPES.has(type));
+    }),
+    skippedTypes: [...skipped].sort()
+  };
+}
+
+// Restoring selected drift rows: put back removed / changed ones, delete added
+// ones (never settings or standard value sets: Salesforce can't delete those).
 export function restoreFromDrift(rows, selected) {
   const restore = [];
   const remove = [];
   for (const r of rows) {
     if (!selected.has(r.key)) continue;
-    if (r.status === "deleted") remove.push(r.key); else if (r.status !== "same") restore.push(r.key);
+    if (r.status === "deleted") { if (!UNDELETABLE_TYPES.has(splitKey(r.key).type)) remove.push(r.key); } else if (r.status !== "same") restore.push(r.key);
   }
   return {restore, remove};
 }

@@ -48,18 +48,21 @@ export const LLM_PROVIDERS = {
   },
   claude: {
     name: "Anthropic Claude",
+    // Checked against platform.claude.com/docs/en/models/overview on 2026-12-31.
     models: [
-      "claude-sonnet-5-5",
-      "claude-opus-5-5",
+      "claude-sonnet-5-6",
+      "claude-opus-5-6",
       "claude-haiku-5-5",
       "claude-fable-5-2",
+      "claude-sonnet-5-5",
+      "claude-opus-5-5",
       "claude-fable-5-1",
       "claude-sonnet-5",
       "claude-opus-5",
       "claude-opus-4-8",
       "claude-haiku-4-5"
     ],
-    defaultModel: "claude-sonnet-5-5",
+    defaultModel: "claude-sonnet-5-6",
     requiresApiKey: true,
     apiKeyPlaceholder: "sk-ant-..."
   },

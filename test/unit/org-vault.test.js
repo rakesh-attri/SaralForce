@@ -6,6 +6,7 @@ import {
   createVault, unlockVault, saveOrg, deleteOrg, publicOrgs, decrypt, encrypt, pinError,
   envFromLoginHost, suggestOrgName, findSavedLogin, captureOffer, backfillFingerprints, neverKey,
   VAULT_KEY, loginStartUrl, isVaultShape, isLoginPath, landedSignedIn, sessionCandidates, MIN_UNLOCK_PIN, AUTOLOGIN_MARK, shouldDeclinePasskey,
+  hasToken, storeToken, clearToken,
 } from "../../addon/core/org-vault.js";
 
 // Low iteration count keeps the tests fast; the real vault uses PBKDF2_ITERATIONS.
@@ -246,4 +247,68 @@ test("passkey prompts are declined only during a SaralForce login", () => {
   assert.ok(!shouldDeclinePasskey(webauthn, {windowName: "something-else", attr: null}));
   assert.ok(!shouldDeclinePasskey({password: true}, {windowName: "sfoc-autologin"}), "non-WebAuthn calls pass through");
   assert.ok(!shouldDeclinePasskey(undefined, {attr: "1"}));
+});
+
+// ── OAuth orgs ───────────────────────────────────────────────────────────
+test("an OAuth org is valid without a password", () => {
+  const oauth = {name: "Acme", env: "production", username: "admin@acme.com", credType: "oauth"};
+  assert.equal(validateOrg(oauth, []), null);
+  // A password org still requires a password.
+  assert.match(validateOrg({...oauth, credType: "password"}, []), /password/);
+});
+
+test("saveOrg creates an OAuth org with no stored credential, then storeToken connects it", async () => {
+  const {vault, key} = await createVault("654321", IT);
+  let v = await saveOrg(vault, key, {name: "Acme", env: "production", username: "admin@acme.com", credType: "oauth"});
+  const org = v.orgs[0];
+  assert.equal(org.credType, "oauth");
+  assert.ok(!org.pw, "no password stored");
+  assert.ok(!hasToken(org), "not connected yet");
+  assert.ok(isVaultShape(v), "an unconnected OAuth org is a readable vault");
+
+  let pub = publicOrgs(v)[0];
+  assert.equal(pub.credType, "oauth");
+  assert.equal(pub.connected, false);
+
+  v = await storeToken(v, key, {id: org.id, refreshToken: "5Aep!refresh", instanceUrl: "https://acme.my.salesforce.com"});
+  const connected = v.orgs[0];
+  assert.ok(hasToken(connected));
+  assert.equal(connected.instanceUrl, "https://acme.my.salesforce.com");
+  assert.equal(await decrypt(key, connected.token), "5Aep!refresh", "refresh token round-trips encrypted");
+  assert.ok(isVaultShape(v));
+
+  pub = publicOrgs(v)[0];
+  assert.equal(pub.connected, true);
+});
+
+test("clearToken drops a dead token and reverts to password only when one is saved", async () => {
+  const {vault, key} = await createVault("654321", IT);
+  // OAuth org with no password fallback → stays OAuth, needs reconnect.
+  let v = await saveOrg(vault, key, {name: "NoPw", env: "production", username: "a@acme.com", credType: "oauth"});
+  v = await storeToken(v, key, {id: v.orgs[0].id, refreshToken: "tok", instanceUrl: "https://a.my.salesforce.com"});
+  v = clearToken(v, v.orgs[0].id);
+  assert.ok(!hasToken(v.orgs[0]));
+  assert.equal(v.orgs[0].credType, "oauth");
+  assert.equal(v.orgs[0].instanceUrl, undefined);
+
+  // OAuth org that also has a saved password → reverts to a password org.
+  let v2 = await saveOrg(vault, key, {name: "WithPw", env: "production", username: "b@acme.com", credType: "oauth", password: "fallback"});
+  v2 = await storeToken(v2, key, {id: v2.orgs[0].id, refreshToken: "tok2"});
+  assert.ok(hasToken(v2.orgs[0]));
+  v2 = clearToken(v2, v2.orgs[0].id);
+  assert.ok(!hasToken(v2.orgs[0]));
+  assert.equal(v2.orgs[0].credType, "password");
+  assert.equal(await decrypt(key, v2.orgs[0].pw), "fallback");
+});
+
+test("isVaultShape accepts a mix of password and OAuth orgs but rejects a password org missing its pw", () => {
+  const blob = {iv: "aXY=", ct: "Y3Q="};
+  const good = {v: 1, salt: "s", check: blob, orgs: [
+    {id: "1", name: "P", username: "a@b.c", pw: blob},
+    {id: "2", name: "O", username: "d@e.f", credType: "oauth", token: blob},
+    {id: "3", name: "Unconnected", username: "g@h.i", credType: "oauth"},
+  ]};
+  assert.ok(isVaultShape(good));
+  const bad = {v: 1, salt: "s", check: blob, orgs: [{id: "1", name: "P", username: "a@b.c"}]};
+  assert.ok(!isVaultShape(bad), "a non-OAuth org with no pw is not a readable vault");
 });

@@ -57,7 +57,15 @@ function App() {
     const tabId = here ? await activeTabId() : null;
     const res = await sendOrgLogins("orgLogin", here && tabId != null ? {id: org.id, tabId} : {id: org.id, newTab: true});
     setBusy(false);
-    if (!res.ok) return setError(res.error || "Could not log in.");
+    if (!res.ok) {
+      // Needs the one-time OAuth sign-in: open the connect page.
+      if (res.reconnect) {
+        chrome.tabs.create({url: chrome.runtime.getURL("org-login-oauth.html?connect=" + encodeURIComponent(org.id))});
+        window.close();
+        return;
+      }
+      return setError(res.error || "Could not log in.");
+    }
     window.close();
   }
 

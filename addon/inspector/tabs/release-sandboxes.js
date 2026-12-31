@@ -3,7 +3,7 @@
 // after, and walk through the post-refresh checklist (in the sandbox).
 import {
   LICENSES, licenseOf, STATUS_GROUPS, sandboxNameError, ageDays, ageTone, staleRows, nextRefresh, statsOf, loginUrl,
-  sandboxBody, myDomainOf, matchSandboxOrg, backupMatchesOrg
+  sandboxBody, myDomainOf, matchSandboxOrg, backupOrigin, toSandboxHosts
 } from "../../core/sandboxes.js";
 import {
   listSandboxes, createSandbox, refreshSandbox, deleteSandbox, setRefreshAction, postCopyClasses, publicGroups,
@@ -149,7 +149,9 @@ export function SandboxesView({goTo}) {
     const sbx = matchSandboxOrg(rel.orgs, row, prod.host);
     if (f.backupFirst && sbx) {
       setBusy(`Backing up ${row.name} first…`);
-      await backupSandbox(sbx, {sandboxName: row.name, objects: f.backupObjects || [], metadata: true, onStatus: setBusy});
+      const saved = await backupSandbox(sbx, {sandboxName: row.name, objects: f.backupObjects || [], metadata: true, onStatus: setBusy});
+      if (saved.notSaved.length && !(await confirmDialog({title: `${saved.notSaved.length} component(s) could not be backed up`, confirmLabel: "Refresh anyway", danger: true,
+        message: `${saved.notSaved.slice(0, 10).join(", ")}${saved.notSaved.length > 10 ? "…" : ""}: Salesforce did not return them, so they can't be restored after the refresh. The rest of the backup is saved.`}))) return false;
     }
     setBusy(`Starting the refresh of ${row.name}…`);
     await refreshSandbox(prod.conn, row.id, sandboxBody(f, "refresh"));
@@ -411,7 +413,7 @@ function SandboxDrawer({row, prod, orgs, tab, setTab, goTo, url}) {
       h("span", {className: "insp-meta sbx-login"}, sbx ? `Logged in here as ${sbx.user ? sbx.user.username || sbx.user : "you"}` : "Not logged in here: ",
         !sbx && h("a", {href: url, target: "_blank", rel: "noopener noreferrer"}, "log in"))),
     tab === "overview" ? h(Overview, {row, prod})
-      : tab === "backups" ? h(Backups, {row, sbx, goTo})
+      : tab === "backups" ? h(Backups, {row, sbx, prod, goTo})
         : h(PostRefresh, {row, sbx, prod, goTo, url}));
 }
 
@@ -438,8 +440,7 @@ function Overview({row, prod}) {
     h("div", {className: "insp-meta"}, `Managed from ${prod.name}.`));
 }
 
-function Backups({row, sbx, goTo}) {
-  const [list, setList] = React.useState(null);
+function Backups({row, sbx, prod, goTo}) {
   const [cands, setCands] = React.useState(null);
   const [pick, setPick] = React.useState([]);
   const [meta, setMeta] = React.useState(true);
@@ -447,23 +448,34 @@ function Backups({row, sbx, goTo}) {
   const [err, setErr] = React.useState(null);
   const [result, setResult] = React.useState(null);
   const [space, setSpace] = React.useState(null);
-  // Only backups taken from this sandbox org (by org id; older ones by host).
-  const reload = () => listBackups().then(all => setList(sbx ? all.filter(b => backupMatchesOrg(b, sbx)) : []));
+  // Backups of this sandbox: from the copy in use, and from the copies before
+  // its refreshes (a refresh makes a new org; the refresh history proves it's
+  // the same sandbox). One the history can't prove is shown, and says so.
+  const originOf = b => backupOrigin(b, {row, prodHost: prod.host, org: sbx});
+  const [all, setAll] = React.useState(null);
+  const list = all && all.map(b => ({b, origin: originOf(b)})).filter(x => x.origin);
+  const reload = () => listBackups().then(setAll);
   React.useEffect(() => { reload(); usage().then(setSpace); if (sbx) backupCandidates(sbx.conn).then(setCands).catch(() => setCands([])); }, [sbx && sbx.host]);
   const run = (label, fn) => async () => { setBusy(label); setErr(null); setResult(null); try { await fn(); } catch (e) { setErr(e.message); } finally { setBusy(""); } };
   const backUp = run("Backing up…", async () => {
-    await backupSandbox(sbx, {sandboxName: row.name, objects: pick, metadata: meta, onStatus: setBusy});
-    setResult({text: "Backup saved in this browser."});
+    const saved = await backupSandbox(sbx, {sandboxName: row.name, objects: pick, metadata: meta, onStatus: setBusy});
+    setResult({text: "Backup saved in this browser.",
+      warn: saved.notSaved.length ? `${saved.notSaved.length} component(s) could not be retrieved and are not in it: ${saved.notSaved.slice(0, 10).join(", ")}${saved.notSaved.length > 10 ? "…" : ""}.` : ""});
     await reload();
   });
   const fromOrg = b => (b.orgName && b.orgHost ? `${b.orgName} (${b.orgHost})` : b.orgName || b.orgHost || "an unknown org");
-  // A backup goes back only into the org it was taken from.
-  const sameOrg = b => {
+  // A backup goes back only into the sandbox it was taken from. When the
+  // refresh history can't prove that, the user has to say so (type its name).
+  // → false: they changed their mind.
+  const sameSandbox = async b => {
     if (!sbx) throw new Error(`Log in to ${row.name} first.`);
-    if (!backupMatchesOrg(b, sbx)) throw new Error(`This backup was taken from ${fromOrg(b)}, not ${sbx.host}: it can't be restored here.`);
+    const origin = originOf(b);
+    if (!origin) throw new Error(`This backup was taken from ${fromOrg(b)}, not ${sbx.host}: it can't be restored here.`);
+    return origin !== "unproven" || typedConfirm({title: `Is this backup from ${row.name}?`, word: row.name, confirmLabel: "It is, continue",
+      message: `It was taken from ${fromOrg(b)}, org Id ${b.orgId || "unknown"}. ${prod.name}'s refresh history of ${row.name} doesn't list that org, so SaralForce can't tell whether it was an earlier copy of this sandbox.`});
   };
   const restoreMeta = b => run("Preparing the restore…", async () => {
-    sameOrg(b);
+    if (!(await sameSandbox(b))) return;
     const ok = await confirmDialog({title: `Restore ${row.name}'s metadata?`, confirmLabel: "Continue",
       message: `From the backup of ${fromOrg(b)} taken ${new Date(b.at).toLocaleString()}, into ${sbx.host}. You validate and deploy it on the next screen.`});
     if (!ok) return;
@@ -475,13 +487,13 @@ function Backups({row, sbx, goTo}) {
     goTo("deploy");
   })();
   const restoreRecs = b => run("Restoring data…", async () => {
-    sameOrg(b);
+    if (!(await sameSandbox(b))) return;
     const total = b.data.reduce((s, d) => s + d.rows, 0);
     const ok = await confirmDialog({title: `Restore ${total.toLocaleString()} record(s) into ${row.name}?`, confirmLabel: "Restore data", danger: true,
       message: `In ${sbx.host}, from the backup of ${fromOrg(b)}: ${b.data.map(d => `${d.label}: ${d.rows}`).join(", ")}.\n\nRecords are inserted again (new ids), parents first, with lookups between them pointed at the new records. ` +
         "Files, attachments and history are not restored. Existing records aren't changed, so restoring twice makes duplicates."});
     if (!ok) return;
-    const res = await restoreData(sbx, b, {onStatus: setBusy});
+    const res = await restoreData(sbx, b, {row, prodHost: prod.host, originConfirmed: true, onStatus: setBusy});
     setResult({restore: res});
   })();
   const download = async d => downloadText(`${row.name}-${d.object}-backup.csv`, toCsv(d.fields, await backupRows(d)));
@@ -499,15 +511,18 @@ function Backups({row, sbx, goTo}) {
     busy && h("div", {className: "tr-progress"}, h("div", {className: "cov-progress"}, h("div", {className: "cov-progress-fill"})), h("span", {className: "insp-meta"}, busy)),
     err && h("div", {className: "insp-error"}, err),
     result && result.text && h("div", {className: "insp-status-ok"}, result.text),
+    result && result.warn && h("div", {className: "insp-warn"}, result.warn),
     result && result.restore && h("div", {className: "sbx-restore-res"}, result.restore.map(r => h("div", {key: r.object, className: r.failed ? "insp-warn" : "insp-status-ok"},
       `${r.object}: ${r.inserted} restored${r.failed ? `, ${r.failed} failed (first: row ${r.errors[0].row}: ${r.errors[0].message})` : ""}${r.capped ? " (only the first 50,000)" : ""}`))),
     list && !list.length && h("div", {className: "insp-meta"}, "No backups of this sandbox yet."),
-    (list || []).map(b => h("div", {key: b.id, className: "sbx-backup"},
+    (list || []).map(({b, origin}) => h("div", {key: b.id, className: "sbx-backup", "data-origin": origin},
       h("div", null, h("b", null, new Date(b.at).toLocaleString()), h("span", {className: "insp-meta"}, ` · ${formatBytes(b.size || 0)}`)),
-      h("div", {className: "insp-meta"}, [b.snapshotId ? `${b.metaCount} metadata component(s)` : "", ...b.data.map(d => `${d.label}: ${d.rows} record(s)`)].filter(Boolean).join(" · ") || "Empty"),
+      origin === "earlier" && h("div", {className: "insp-meta"}, `From before a refresh of ${row.name} (org Id ${b.orgId}).`),
+      origin === "unproven" && h("div", {className: "insp-warn"}, `Taken from ${fromOrg(b)}, org Id ${b.orgId || "unknown"}. The refresh history doesn't show that this was ${row.name}: check before you restore it.`),
+      h("div", {className: "insp-meta"}, [b.snapshotId ? `${b.metaCount} metadata component(s)` + ((b.notSaved || []).length ? ` (${b.notSaved.length} could not be saved)` : "") : "", ...b.data.map(d => `${d.label}: ${d.rows} record(s)`)].filter(Boolean).join(" · ") || "Empty"),
       h("div", {className: "rel-snap-actions"},
-        b.snapshotId && h("button", {className: "field-action-btn", disabled: !!busy, onClick: () => restoreMeta(b)}, "↩ Restore metadata"),
-        b.data.length > 0 && h("button", {className: "field-action-btn", disabled: !!busy, onClick: () => restoreRecs(b)}, "↩ Restore data"),
+        b.snapshotId && h("button", {className: "field-action-btn", disabled: !!busy || !sbx, onClick: () => restoreMeta(b)}, "↩ Restore metadata"),
+        b.data.length > 0 && h("button", {className: "field-action-btn", disabled: !!busy || !sbx, onClick: () => restoreRecs(b)}, "↩ Restore data"),
         b.data.map(d => h("button", {key: d.object, className: "field-action-btn", onClick: () => download(d)}, `⬇ ${d.object}.csv`)),
         h("button", {className: "field-action-btn rel-chip-del", disabled: !!busy, onClick: run("Deleting…", async () => {
           if (await confirmDialog({title: "Delete this backup?", confirmLabel: "Delete", danger: true, message: "It's removed from this browser."})) { await deleteBackup(b.id); await reload(); }
@@ -643,14 +658,18 @@ function StepBody({id, sbx, prod, row, goTo, onDone}) {
           h("td", null, h("a", {href: setupUrl(sbx.conn, e.setup), target: "_blank", rel: "noopener noreferrer"}, "Edit ↗"))))))
           : h("div", {className: "insp-meta"}, "No named credentials or remote sites."),
         h("div", {className: "og-tag"}, `Custom settings mentioning ${prodDom || "production"}`),
-        data.settings.length ? listOf(data.settings, s => s.id + s.field, s => h("span", null, `${s.label}: ${s.name || ""} · ${s.field}`, " ", h("span", {className: "insp-meta"}, s.value)))
+        data.settings.length ? listOf(data.settings, s => s.id + s.field, s => h("span", null, `${s.label}: ${s.name || ""} · ${s.field}`, " ",
+          h("span", {className: "insp-meta"}, s.value + (s.fixable ? ` → ${toSandboxHosts(s.value, prod.host, sbx.host)}` : " · no Salesforce address of production in it: change it by hand"))))
           : h("div", {className: "insp-meta"}, "None found."),
         data.settings.length > 0 && btn(`Point ${pick.size} value(s) at this sandbox`, run("Updating…", async () => {
           const items = data.settings.filter(s => pick.has(s.id + s.field));
-          if (!(await confirmDialog({title: `Replace ${prod.host} in ${items.length} value(s)?`, confirmLabel: "Replace",
-            message: `With ${sbx.host}. Only the picked custom setting values in ${sbx.host} change.`}))) return;
+          if (!(await confirmDialog({title: `Point ${items.length} value(s) at this sandbox?`, confirmLabel: "Replace",
+            message: `${prod.host} and production's other Salesforce addresses (Lightning, sites, Visualforce) become this sandbox's. Only the picked custom setting values in ${sbx.host} change.`}))) return;
           const log = await replaceSettingValues(sbx, items, sbx.host, prod.host);
-          setNote({text: `${log.filter(x => x.ok).length} updated${log.some(x => !x.ok) ? `, ${log.filter(x => !x.ok).length} failed` : ""}.`, ok: log.every(x => x.ok)});
+          const same = log.filter(x => x.unchanged).length;
+          const failed = log.filter(x => !x.ok && !x.unchanged);
+          setNote({text: `${log.filter(x => x.ok).length} updated${same ? `, ${same} not changed (no Salesforce address of production in them: change them by hand)` : ""}` +
+            `${failed.length ? `, ${failed.length} failed: ${failed[0].message}` : ""}.`, ok: log.every(x => x.ok)});
           setData({...data, settings: await prodUrlSettings(sbx, prod.host)}); setPick(new Set());
         }), {disabled: !pick.size, primary: true})), status);
   }

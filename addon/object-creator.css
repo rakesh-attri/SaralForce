@@ -8117,6 +8117,29 @@ html[data-theme="dark"] .covdash-tab-t {
   border-top: 1px solid #DCE5F2;
 }
 
+/* A run in progress, and the lines under its result */
+.dm-run-live {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dm-run-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.dm-run-bar > div {
+  height: 100%;
+  background: #2563eb;
+}
+
+.dm-run-detail {
+  margin-top: 4px;
+}
+
 /* -- Import center: upload zone -- */
 .dm-drop {
   display: flex;

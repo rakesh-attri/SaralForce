@@ -126,19 +126,31 @@ export const METADATA_TYPES = [
 
 // Lookups, kept in step with METADATA_TYPES (registerTypes adds to it).
 export const TYPE_BY_NAME = {};
-const TYPE_BY_DIR = {};
+const TYPES_BY_DIR = {}; // some folders hold several types (wave, moderation, discovery, iot…)
 const CHILD_TYPES = [];
 function reindex() {
   for (const k of Object.keys(TYPE_BY_NAME)) delete TYPE_BY_NAME[k];
-  for (const k of Object.keys(TYPE_BY_DIR)) delete TYPE_BY_DIR[k];
+  for (const k of Object.keys(TYPES_BY_DIR)) delete TYPES_BY_DIR[k];
   CHILD_TYPES.length = 0;
   for (const t of METADATA_TYPES) {
     TYPE_BY_NAME[t.name] = t;
-    if (t.dir && !TYPE_BY_DIR[t.dir]) TYPE_BY_DIR[t.dir] = t;
+    if (t.dir) (TYPES_BY_DIR[t.dir] = TYPES_BY_DIR[t.dir] || []).push(t);
     if (t.parent) CHILD_TYPES.push(t);
   }
 }
 reindex();
+
+// The type a file belongs to, by its folder and, where types share the folder,
+// its suffix. Works for both layouts (a "-meta.xml" ending is ignored).
+export function typeForPath(path) {
+  const list = TYPES_BY_DIR[String(path).split("/")[0]] || [];
+  if (list.length < 2) return list[0] || null;
+  const file = String(path).replace(/-meta\.xml$/, "");
+  return list.find(t => t.suffix && file.endsWith("." + t.suffix)) || list[0];
+}
+
+// Types Salesforce never deletes: their members always exist.
+export const UNDELETABLE_TYPES = new Set(["Settings", "StandardValueSet"]);
 
 // "AccountSettings" → member "Account" of type Settings (package.xml form).
 const SETTINGS_MEMBERS = new Set();
@@ -286,7 +298,7 @@ export function pathToComponent(path) {
   const clean = path.replace(/^unpackaged\//, "");
   if (!clean.includes("/")) return null;
   const parts = clean.split("/");
-  const t = TYPE_BY_DIR[parts[0]];
+  const t = typeForPath(clean);
   if (!t) return null;
   if (t.bundle) {
     if (t.depth === 2) return parts.length > 3 ? {type: t.name, fullName: parts[1] + "/" + parts[2]} : null;
@@ -295,6 +307,8 @@ export function pathToComponent(path) {
   }
   let rest = parts.slice(1).join("/").replace(/-meta\.xml$/, "");
   if (t.suffix && rest.endsWith("." + t.suffix)) rest = rest.slice(0, -(t.suffix.length + 1));
+  // territory2Models/FY27/FY27.territory2Model → FY27; …/FY27/territories/West.territory2 → FY27.West
+  if (parts[0] === "territory2Models" && parts.length > 2) rest = parts.length > 3 ? `${parts[1]}.${rest.split("/").pop()}` : parts[1];
   return {type: t.name, fullName: rest};
 }
 
@@ -872,6 +886,36 @@ export function summarizeDeployResult(obj) {
     lowCoverage: coverage.filter(c => c.total && c.percent < 75),
     canQuickDeploy: bool(r.checkOnly) && bool(r.success) && status === "Succeeded"
   };
+}
+
+// A passed validation, kept for quick deploy. since: the time of the compare
+// it was built from (else when the validation started), so changes made in the
+// target from then on are still caught.
+export function validationFrom(d, summary, now = Date.now()) {
+  return {id: d.id, targetHost: d.targetHost, at: now, since: d.since || new Date(d.startedAt || now).toISOString(),
+    items: d.items, info: d.info, entries: d.entries, level: d.level, noTests: !summary.tests.total};
+}
+
+// Changes in the target after this time would be overwritten unseen.
+// (Validations kept from before 2.4.9 have no since.)
+export function overwriteBaseline(validation) {
+  return validation.since || new Date(validation.at).toISOString();
+}
+
+// "3 item(s), and delete 2 component(s)" for the confirm of a validated package.
+export function packageText(validation) {
+  const dels = ((validation.info && validation.info.deletes) || []).length;
+  return `${validation.items} item(s)` + (dels ? `, and delete ${dels} component(s)` : "");
+}
+
+// A deploy the panel was closed on before Salesforce gave it an id: never
+// restored as running. Once sending began, Salesforce may have received it.
+export function interruptedDeploy(d) {
+  if (!d || d.finished || d.id) return d;
+  if (d.sending) {
+    return {...d, finished: true, unknownOutcome: true, error: `The panel was closed while this ${String(d.label || "Deploy").toLowerCase()} was being sent, so SaralForce can't tell whether Salesforce received it. Look for it in the org's deployment list (History → All deployments in an org, or Deployment Status in Setup) before you run it again.`};
+  }
+  return {...d, finished: true, error: "Interrupted before it reached Salesforce (the panel was closed). Nothing was deployed; run it again."};
 }
 
 // Text sent to AI (no secrets: only component names, problems and traces).

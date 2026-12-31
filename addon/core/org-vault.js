@@ -3,8 +3,10 @@
 // so the service worker and the unit tests share it.
 //
 // Stored shape (chrome.storage.local, VAULT_KEY):
-//   {v: 1, salt, check: {iv, ct}, orgs: [{id, name, env, customUrl, username, pw: {iv, ct}, lastUsed}]}
-// Usernames stay readable so the list shows while locked; only passwords are encrypted.
+//   {v: 1, salt, check: {iv, ct}, orgs: [{id, name, env, customUrl, username, credType, lastUsed, ...cred}]}
+// A "password" org has pw: {iv, ct} (+ pwSalt/pwHash). An "oauth" org has an
+// encrypted refresh token token: {iv, ct} plus instanceUrl, once connected.
+// Usernames stay readable so the list shows while locked; only secrets are encrypted.
 
 export const VAULT_KEY = "sfoc_org_logins";
 export const MAX_ORGS = 10;
@@ -101,7 +103,8 @@ export function validateOrg(org, existing = [], {requirePassword = true} = {}) {
   }
   const username = String(org.username || "").trim();
   if (!/^[^\s@]+@[^\s@]+$/.test(username)) return "The username looks like an email, e.g. admin@acme.com.uat";
-  if (requirePassword && !org.password) return "Enter the password.";
+  // OAuth orgs carry no password; the refresh token is stored after connecting.
+  if (requirePassword && org.credType !== "oauth" && !org.password) return "Enter the password.";
   return null;
 }
 
@@ -212,15 +215,23 @@ export async function unlockVault(vault, pin) {
 // overwriting saved logins.
 export function isVaultShape(v) {
   const blob = b => !!b && typeof b.iv === "string" && typeof b.ct === "string";
+  // A password org has an encrypted pw. An OAuth org may have no credential yet
+  // (added but not connected) or an encrypted refresh token.
   return !!v && typeof v === "object" && v.v === 1 && typeof v.salt === "string" && blob(v.check) &&
     Array.isArray(v.orgs) && v.orgs.every(o => o && typeof o.id === "string" && typeof o.name === "string" &&
-      typeof o.username === "string" && blob(o.pw));
+      typeof o.username === "string" && (o.credType === "oauth" || blob(o.pw)));
+}
+
+// True once an org has a stored (encrypted) OAuth refresh token.
+export function hasToken(org) {
+  return !!(org && org.token && typeof org.token.iv === "string" && typeof org.token.ct === "string");
 }
 
 export function publicOrgs(vault) {
   return ((vault && vault.orgs) || []).map(o => ({
     id: o.id, name: o.name, env: o.env, customUrl: o.customUrl || "", username: o.username,
     loginUrl: loginUrlOf(o), lastUsed: o.lastUsed || 0,
+    credType: o.credType === "oauth" ? "oauth" : "password", connected: hasToken(o),
   }));
 }
 
@@ -230,7 +241,8 @@ export async function saveOrg(vault, key, org) {
   const orgs = vault.orgs || [];
   const prev = org.id ? orgs.find(o => o.id === org.id) : null;
   if (org.id && !prev) throw new Error("That org is no longer saved.");
-  const err = validateOrg(org, orgs, {requirePassword: !prev});
+  const credType = org.credType === "oauth" ? "oauth" : "password";
+  const err = validateOrg({...org, credType}, orgs, {requirePassword: !prev});
   if (err) throw new Error(err);
   const next = {
     id: prev ? prev.id : randomB64(9).replace(/[^a-zA-Z0-9]/g, "x"),
@@ -238,15 +250,42 @@ export async function saveOrg(vault, key, org) {
     env: org.env,
     customUrl: org.env === "custom" ? validateCustomUrl(org.customUrl).url : "",
     username: String(org.username).trim(),
-    pw: org.password ? await encrypt(key, org.password) : prev.pw,
-    ...(org.password ? await fingerprintFields(org.password) : {pwSalt: prev.pwSalt, pwHash: prev.pwHash}),
+    credType,
     lastUsed: prev ? prev.lastUsed || 0 : 0,
   };
+  // Keep any stored OAuth token across an edit.
+  if (prev && hasToken(prev)) { next.token = prev.token; next.instanceUrl = prev.instanceUrl; next.authAt = prev.authAt; }
+  // A password is kept as a fallback even for OAuth orgs, if one is supplied or
+  // already stored. OAuth orgs with no password simply have none of these.
+  if (org.password) Object.assign(next, {pw: await encrypt(key, org.password)}, await fingerprintFields(org.password));
+  else if (prev && prev.pw) { next.pw = prev.pw; next.pwSalt = prev.pwSalt; next.pwHash = prev.pwHash; }
   return {...vault, orgs: prev ? orgs.map(o => o.id === prev.id ? next : o) : [...orgs, next]};
 }
 
 export function deleteOrg(vault, id) {
   return {...vault, orgs: (vault.orgs || []).filter(o => o.id !== id)};
+}
+
+// Stores an encrypted refresh token and the instance URL on an org. → new vault.
+export async function storeToken(vault, key, {id, refreshToken, instanceUrl}) {
+  const orgs = (vault && vault.orgs) || [];
+  const org = orgs.find(o => o.id === id);
+  if (!org) throw new Error("That org is no longer saved.");
+  const token = await encrypt(key, String(refreshToken));
+  const next = {...org, credType: "oauth", token, instanceUrl: instanceUrl || org.instanceUrl || "", authAt: Date.now()};
+  return {...vault, orgs: orgs.map(o => o.id === id ? next : o)};
+}
+
+// Drops a dead token (password changed / revoked). Reverts to a password org
+// when a password is still saved, otherwise stays OAuth and needs reconnecting.
+export function clearToken(vault, id) {
+  return {...vault, orgs: ((vault && vault.orgs) || []).map(o => {
+    if (o.id !== id) return o;
+    const n = {...o};
+    delete n.token; delete n.instanceUrl; delete n.authAt;
+    n.credType = n.pw ? "password" : "oauth";
+    return n;
+  })};
 }
 
 // ── Save prompt (password-manager style) ───────────────────────────────

@@ -21,6 +21,7 @@ import {mockGithub, githubState, resetGithub} from "./mock-github.js";
 import {analyticsRest, analyticsSoap, analyticsLlm, analyticsState, resetAnalytics} from "./mock-analytics.js";
 import {addFlowDescribes, flowsRest, flowsLlm} from "./mock-flows.js";
 import {addCommunity} from "./mock-community.js";
+import {importRest} from "./mock-import.js";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const addonDir = path.join(root, "addon");
@@ -397,6 +398,7 @@ function api(req, res, url) {
     res.writeHead(204, {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "*"});
     return res.end();
   }
+  if (importRest(req, res, url, json)) return undefined;
   if (/\/tooling\/runTestsAsynchronous\/?$/.test(p) && req.method === "POST") return json(res, 200, TEST_JOB);
   if (p.startsWith("/services/Soap/s/") && req.method === "POST") return mockExecuteAnonymous(req, res);
   // AI Builder: Reports & Dashboards REST, Folders REST (before the other mocks).

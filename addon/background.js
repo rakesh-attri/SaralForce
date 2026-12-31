@@ -7,7 +7,9 @@ import {
   decrypt, loginHostOf, pendingMatches, pendingGuides, pinError,
   CAPTURE_TTL_MS, ENV_LABELS, envFromLoginHost, suggestOrgName, captureOffer, backfillFingerprints, neverKey,
   loginStartUrl, isVaultShape, isIdentityPage, landedSignedIn, sessionCandidates, MIN_UNLOCK_PIN,
+  hasToken, storeToken,
 } from "./core/org-vault.js";
+import {DEFAULT_CLIENT_ID as ORG_CLIENT_ID, renewOrgSession, singleAccessUrl} from "./core/org-oauth.js";
 
 // Id of the reusable Inspector tab. The worker sleeps between events, so it is
 // kept in storage (session where available) rather than in a variable.
@@ -379,21 +381,72 @@ async function handleVault(request, sender) {
     await storageSet(chrome.storage.local, {[NEVER_KEY]: never});
     return {ok: true, never};
   }
+  case "orgOAuthBegin": {
+    // The connect page asks where to send the user to sign in once.
+    const {vault} = await requireUnlocked();
+    const org = (vault.orgs || []).find(o => o.id === request.id);
+    if (!org) throw new Error("That org is no longer saved.");
+    const host = loginHostOf(org);
+    if (!host) throw new Error("This org's login URL is not valid. Edit it.");
+    return {ok: true, host, username: org.username, clientId: ORG_CLIENT_ID};
+  }
+  case "orgOAuthStore": {
+    // The connect page returns the refresh token after the one-time sign-in.
+    const {vault, key} = await requireUnlocked();
+    const refreshToken = String(request.refreshToken || "");
+    if (!refreshToken) throw new Error("No refresh token was returned. The connected app may be missing the offline-access (refresh_token) scope.");
+    await storageSet(chrome.storage.local, {[VAULT_KEY]: await storeToken(vault, key, {
+      id: request.id, refreshToken, instanceUrl: request.instanceUrl,
+    })});
+    return {ok: true};
+  }
   case "orgLogin": {
     const {vault, key} = await requireUnlocked();
     const org = (vault.orgs || []).find(o => o.id === request.id);
     if (!org) throw new Error("That org is no longer saved.");
-    // Start on the page that has username and password together.
-    const loginUrl = loginStartUrl(org);
-    if (!loginUrl) throw new Error("This org's login URL is not valid. Edit it.");
-    // Already signed in as this user: open that session, no login needed.
+
+    // What to open, and (for a password login) the one-shot handoff per tab.
+    let url = null;
+    let pending = null;
+    let reused = false;
+    let viaToken = false;
+
+    // 1. Already signed in as this user: open that session, no login at all.
     const live = await findLiveSession(org, sender.tab && sender.tab.cookieStoreId);
-    const url = live ? `https://${live}/` : loginUrl;
-    const password = live ? null : await decrypt(key, org.pw);
-    const openIn = tabId => live ? storageRemove(sessionStore, [PENDING_LOGIN + tabId, LOGIN_SENT + tabId])
-      : storageSet(sessionStore, {[PENDING_LOGIN + tabId]: {
-        tabId, orgId: org.id, orgName: org.name, username: org.username, password, host: loginHostOf(org), expires: Date.now() + PENDING_TTL_MS,
-      }});
+    if (live) {
+      url = `https://${live}/`;
+      reused = true;
+    } else if (hasToken(org)) {
+      // 2. OAuth refresh → a one-time sign-in link. No password, no passkey.
+      try {
+        const data = await inVaultQueue(() => renewSavedToken(org.id));
+        if (data) {
+          url = await singleAccessUrl({instanceUrl: data.instance_url || org.instanceUrl, accessToken: data.access_token});
+          viaToken = true;
+        }
+      } catch (e) {
+        throw new Error("Could not open the saved session: " + (e && e.message || e));
+      }
+      if (!url && !org.pw) return {ok: false, reconnect: true, orgId: org.id,
+        error: "This org's saved access expired. Connect it again (one sign-in)."};
+      // else fall through to the saved password.
+    }
+
+    // 3. Password login (the original flow), as a fallback.
+    if (!url) {
+      if (!org.pw) return {ok: false, reconnect: true, orgId: org.id,
+        error: "Connect this org first, or add a password."};
+      const loginUrl = loginStartUrl(org);
+      if (!loginUrl) throw new Error("This org's login URL is not valid. Edit it.");
+      url = loginUrl;
+      pending = {orgId: org.id, orgName: org.name, username: org.username,
+        password: await decrypt(key, org.pw), host: loginHostOf(org), expires: Date.now() + PENDING_TTL_MS};
+    }
+
+    const openIn = async tabId => {
+      if (pending) await storageSet(sessionStore, {[PENDING_LOGIN + tabId]: {...pending, tabId}});
+      else await storageRemove(sessionStore, [PENDING_LOGIN + tabId, LOGIN_SENT + tabId]);
+    };
     await inVaultQueue(async () => {
       const now = await loadVault();
       const used = now && now.orgs.find(o => o.id === org.id);
@@ -414,10 +467,24 @@ async function handleVault(request, sender) {
       await openIn(tabId);
       await new Promise(resolve => chrome.tabs.update(tabId, {url}, () => { void chrome.runtime.lastError; resolve(); }));
     }
-    return {ok: true, reused: !!live};
+    return {ok: true, reused, viaToken};
   }
   }
   return null;
+}
+
+// Runs in the vault queue: a refresh token may work only once, so the next
+// login must wait until its replacement is saved. → token answer, or null when
+// Salesforce no longer accepts the saved token (it is then dropped).
+async function renewSavedToken(orgId) {
+  const {vault, key} = await requireUnlocked();
+  const org = vault.orgs.find(o => o.id === orgId);
+  if (!org) throw new Error("That org is no longer saved.");
+  if (!hasToken(org)) return null;
+  const host = org.instanceUrl ? new URL(org.instanceUrl).hostname : loginHostOf(org);
+  const renewed = await renewOrgSession({vault, key, org, host, clientId: ORG_CLIENT_ID});
+  if (renewed.vault) await storageSet(chrome.storage.local, {[VAULT_KEY]: renewed.vault});
+  return renewed.data;
 }
 
 // The host where this saved user is signed in right now, or null. Each
@@ -530,7 +597,7 @@ chrome.tabs.onActivated.addListener(({tabId}) => {
 
 const VAULT_MESSAGES = new Set(["orgVaultStatus", "orgVaultSetup", "orgVaultUnlock", "orgVaultLock", "orgVaultSave",
   "orgVaultDelete", "orgVaultReset", "orgLogin", "orgNeverList", "orgNeverRemove", "orgVaultReveal", "orgVaultExport",
-  "orgVaultImport"]);
+  "orgVaultImport", "orgOAuthBegin", "orgOAuthStore"]);
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request && VAULT_MESSAGES.has(request.message)) {

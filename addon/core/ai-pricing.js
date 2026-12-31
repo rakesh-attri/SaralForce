@@ -14,8 +14,10 @@ export const PRICES_CHECKED = "2026-11-27";
 export const PRICE_OVERRIDES_KEY = "sfoc_ai_price_overrides";
 
 export const PRICES = {
-  // Anthropic
+  // Anthropic (checked again on 2026-12-31)
   "claude-fable-5-2": {in: 8, cached: 0.2, out: 40},
+  "claude-opus-5-6": {in: 4, cached: 0.2, out: 20},
+  "claude-sonnet-5-6": {in: 2, cached: 0.1, out: 10},
   "claude-opus-5-5": {in: 4, cached: 0.2, out: 20},
   "claude-sonnet-5-5": {in: 2, cached: 0.1, out: 10},
   "claude-haiku-5-5": {in: 0.1, cached: 0.01, out: 0.5, note: "prompts up to 100,000 tokens"},

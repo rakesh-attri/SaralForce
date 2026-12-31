@@ -27,9 +27,11 @@
   .eff { color: #94a3b8; font-size: 13px; margin-bottom: 28px; }
   h2 { font-size: 17px; margin: 26px 0 8px; color: #7dd3fc; }
   p, li { font-size: 14px; color: #cbd5e1; }
+  p + p, ul + p { margin-top: 8px; }
   ul { margin: 8px 0 8px 22px; }
   li { margin-bottom: 4px; }
   a { color: #7dd3fc; }
+  code { color: #e2e8f0; font-size: 13px; }
   .box {
     border: 1px solid #1e293b;
     border-radius: 10px;
@@ -42,48 +44,70 @@
 <body>
 <main>
   <h1>SaralForce Privacy Policy</h1>
-  <div class="eff">Effective: 7 October 2026</div>
+  <div class="eff">Effective: 31 December 2026</div>
 
-  <p>SaralForce is a browser extension for Salesforce administrators and developers
-  (object builder, SOQL runner, Apex tools, debug logs, org info, optional AI help).
-  It runs entirely in your browser. There are no accounts, no analytics, no tracking,
-  and we do not sell or share your data.</p>
+  <p>SaralForce is a browser extension for Salesforce administrators and developers. It runs in your browser:
+  there are no SaralForce accounts, no analytics and no tracking. It is an independent project by Bhajan Mandali,
+  not affiliated with Salesforce, Inc. or any AI provider.</p>
 
   <h2>Salesforce access</h2>
-  <p>To talk to your org, the extension reads your Salesforce session cookie and uses it
-  <strong>only</strong> to call your own org's Salesforce APIs (queries, metadata,
-  tooling calls) — the same way established Salesforce admin extensions work. Your
-  session is never sent anywhere except your Salesforce org.</p>
+  <p>SaralForce reads your Salesforce session cookie (<code>sid</code>) and uses it only to call your own org's Salesforce APIs as you. If you use <strong>Connect with Salesforce</strong>, it uses the access token Salesforce returns in the same way. Neither is sent anywhere except Salesforce.</p>
+  <p>Org data is read when you open or use a tool, and changed only when you act (for example an import, a deploy or a user edit). It stays between your browser and your org, except for what you send to an AI provider or to GitHub, described below.</p>
+
+  <h2>Org Logins (optional)</h2>
+  <p>You can save Salesforce logins to open your orgs faster. Nothing is saved until you choose to save it.</p>
+  <ul>
+    <li><strong>Passwords and sign-in (refresh) tokens</strong> are encrypted with your master PIN (PBKDF2 and AES-GCM) and kept in this browser's extension storage. The PIN itself is not stored.</li>
+    <li><strong>Org names, usernames and login addresses</strong> are stored readable, so the list can be shown while locked.</li>
+    <li>After you unlock, the key stays in memory until you lock Org Logins or the browser closes.</li>
+    <li>To offer <strong>Save login?</strong>, a password you type on a Salesforce login page is held in memory only, for up to 5 minutes.</li>
+    <li>Saved logins are used only on Salesforce sign-in pages and services. A backup file you export is yours to keep safe.</li>
+  </ul>
 
   <h2>AI features (optional)</h2>
-  <p>AI help (log analysis, SOQL fixes, object design, chat) runs <strong>only when you
-  click it</strong>. When you do, the content you submit — for example a debug log, a
-  query, or an error message — is sent to the AI provider <strong>you</strong> configure
-  (OpenAI, Anthropic, Google, or your own compatible endpoint), authenticated with the
-  API key <strong>you</strong> enter. Nothing is sent in the background.</p>
+  <p>AI features send data only when you use one. The SOQL tab can also ask the AI whenever a query fails; this is off until you tick <strong>Enable LLM assistance</strong>.</p>
+  <p>What is sent depends on the feature: the text you type, plus things like object and field names, queries, error messages, debug log excerpts, Apex code, data quality summaries or metadata summaries. <strong>Debug logs and error messages can contain record data or personal data</strong>, so check that your organization allows this before you use AI features.</p>
+  <p>It goes to the provider you choose in Settings, with the API key you enter:</p>
+  <ul>
+    <li>OpenAI, Anthropic, Google or OpenRouter (which passes requests on to the model you pick).</li>
+    <li>Your own OpenAI-compatible address.</li>
+    <li><strong>Free (test)</strong>, which needs no key and uses public third-party services: LLM7 (<code>api.llm7.io</code>), Pollinations (<code>text.pollinations.ai</code>) and Cehpoint (<code>ai-api.cehpoint.co.in</code>). If one fails, the next one is tried, so more than one may receive the same request. Do not use it with confidential or customer data.</li>
+  </ul>
+  <p>SaralForce does not add your Salesforce session, saved passwords or GitHub token to AI requests. Each provider handles what it receives under its own privacy policy.</p>
+
+  <h2>GitHub (optional)</h2>
+  <p>If you connect a repository, your GitHub personal access token is stored in this browser and sent only to GitHub (<code>api.github.com</code>). SaralForce reads files from the repository you name and, when you ask it to, sends metadata, commits and pull requests to it.</p>
 
   <h2>What is stored, and where</h2>
+  <p>Everything is stored in this browser on your device. Only Org Logins passwords and refresh tokens are encrypted by SaralForce. The rest is <strong>not encrypted</strong>, so anyone who can use your browser profile may be able to read it:</p>
   <ul>
-    <li>Your AI provider settings and API keys: in your browser's local storage, on your device only. They leave your machine solely as credentials to your chosen AI provider.</li>
-    <li>Salesforce session details, UI preferences and history: in browser local/session storage, on your device only.</li>
-    <li>Nothing is synced, uploaded, or transmitted to us — there is no SaralForce server.</li>
+    <li>AI settings and API keys, the GitHub token, and access tokens from Connect with Salesforce.</li>
+    <li>Preferences, query and request history, AI chats, saved drafts and AI usage totals.</li>
+    <li>Release history, metadata snapshots and Org Handbooks.</li>
+    <li><strong>Sandbox backups, which can contain the records you chose to back up</strong>, including personal data.</li>
   </ul>
+  <p>You can delete backups, snapshots and saved logins inside SaralForce. Removing the extension deletes everything it stored in the browser. Files you exported or downloaded stay on your device.</p>
 
   <h2>What we do NOT do</h2>
   <ul>
-    <li>No analytics, crash reporting, advertising or tracking of any kind.</li>
-    <li>No sale, rental or sharing of your data with anyone.</li>
-    <li>No background data collection — network calls happen only to your Salesforce org or your chosen AI provider, in response to your actions.</li>
+    <li>No analytics, crash reporting, advertising or tracking.</li>
+    <li>No SaralForce server: nothing is sent to us.</li>
+    <li>No sale or rental of your data. It goes only to Salesforce and to the AI provider and GitHub repository you set up.</li>
   </ul>
 
-  <h2>Third parties</h2>
-  <p>If you enable AI features, the provider you select (OpenAI, Anthropic, Google, or
-  your own endpoint) receives the content you submit, governed by that provider's own
-  privacy policy. The uninstall farewell page is a static page hosted on GitHub Pages,
-  which applies its own standard web-server logging.</p>
+  <h2>Permissions</h2>
+  <ul>
+    <li><code>cookies</code>: read the Salesforce session cookie to call your org's APIs.</li>
+    <li><code>storage</code>: keep the settings and data listed above.</li>
+    <li>Salesforce sites: show the SaralForce button and call Salesforce APIs.</li>
+    <li>Other sites (optional): the browser asks you first, and only for the address needed, such as your AI provider or GitHub.</li>
+  </ul>
+
+  <h2>Other pages</h2>
+  <p>Removing the extension opens a goodbye page hosted on GitHub Pages, which keeps its own standard web-server logs.</p>
 
   <h2>Changes</h2>
-  <p>If this policy changes, the updated date above will be revised with the extension update.</p>
+  <p>If this policy changes, the date above changes with it.</p>
 
   <div class="box">
     <h2 style="margin-top:0">Contact</h2>

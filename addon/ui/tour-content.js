@@ -70,6 +70,14 @@ export const SETTINGS_TOUR = {
 // Highlights per release, shown once after an update (newest first).
 export const RELEASE_NOTES = [
   {
+    version: "2.4.8",
+    title: "What's new in SaralForce 2.4.8",
+    items: [
+      "🔑 Org Logins can sign in with Salesforce so you don't repeat the passkey: connect an org once, and after that SaralForce opens it with a stored token — no password and no passkey — until you change your password or disconnect. Choose the sign-in method per org; saved passwords still work.",
+      "No more \"No active Salesforce session\" pop-up on a login page — the SaralForce icon opens Org Logins there, including on the \"Welcome back\" account chooser."
+    ]
+  },
+  {
     version: "2.4.7",
     title: "What's new in SaralForce 2.4.7",
     items: [

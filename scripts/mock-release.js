@@ -2,6 +2,8 @@
 // UAT sandbox) with real retrieve / deploy zips, quick deploy and cancel.
 // Dev-only (scripts/dev-server.js). Failures can be forced with
 // GET /mock-release?fail=component|test|none ; GET /mock-release shows state.
+// GET /mock-release?lose=ApexClass:InvoiceTax lists that component but leaves
+// it out of retrieves (lose=none stops); ?touch=<ApexClass> edits one in UAT.
 import {writeZip, readZip, base64ToBytes, bytesToBase64, bytesToText} from "../addon/core/zip.js";
 import {parsePackageXml, splitParentFile, pathToComponent, registerTypes, assembleParentFile, TYPE_BY_NAME} from "../addon/core/deploy.js";
 import {permissionSetDescribe} from "./mock-access-metadata.js";
@@ -106,6 +108,11 @@ const critRule = (name, access, role, field, value) => `<sharingCriteriaRules>\n
 const ownerRule = (name, access) => `<sharingOwnerRules>\n        <fullName>${name}</fullName>\n        <accessLevel>${access}</accessLevel>\n        <label>${name.replace(/_/g, " ")}</label>\n        <sharedFrom>\n            <group>Support_Team</group>\n        </sharedFrom>\n        <sharedTo>\n            <allInternalUsers></allInternalUsers>\n        </sharedTo>\n    </sharingOwnerRules>`;
 const sharingXml = rules => `<?xml version="1.0" encoding="UTF-8"?>\n<SharingRules xmlns="http://soap.sforce.com/2006/04/metadata">\n    ${rules.join("\n    ")}\n</SharingRules>\n`;
 
+const valueSetXml = values => "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<StandardValueSet xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <sorted>false</sorted>\n" +
+  values.map(v => `    <standardValue>\n        <fullName>${v}</fullName>\n        <default>false</default>\n        <label>${v}</label>\n    </standardValue>\n`).join("") + "</StandardValueSet>\n";
+// Listed by listMetadata as nothing (like a real org), retrieved by name.
+const valueSets = sets => Object.fromEntries(Object.entries(sets).map(([n, v]) => [n, comp("", 0, {[`standardValueSets/${n}.standardValueSet`]: valueSetXml(v)})]));
+
 const sharingSetXml = (profiles, obj, access) => "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<SharingSet xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n" +
   `    <accessMappings>\n        <accessLevel>${access}</accessLevel>\n        <object>${obj}</object>\n        <objectField>Contact.Id</objectField>\n        <userField>Contact.Id</userField>\n    </accessMappings>\n` +
   profiles.map(p => `    <profiles>${p}</profiles>\n`).join("") + "</SharingSet>\n";
@@ -155,6 +162,7 @@ function makeOrgs() {
       PayGateway_Sandbox: comp("Shivam Ojha", 0.05 * day, {"remoteSiteSettings/PayGateway_Sandbox.remoteSite": meta("RemoteSiteSetting", "\n    <isActive>true</isActive>\n    <url>https://sandbox.pay.example.com</url>").replace("<apiVersion>68.0</apiVersion>", "").replace("<status>Active</status>", "")}, 0.05 * day)
     },
     ExternalDataSource: {},
+    StandardValueSet: valueSets({LeadSource: ["Web", "Phone Inquiry", "Partner Referral", "Webinar"], Industry: ["Banking", "Energy"]}),
     SharingRules: {Case: comp("Priya Nair", 2 * day, {"sharingRules/Case.sharingRules": sharingXml([critRule("Open_Cases_to_Managers", "Edit", "Sales_Manager", "Status", "Open"), ownerRule("Support_to_All", "Read")])})},
     DuplicateRule: {"Account.TestRule": comp("Shivam Ojha", 0.02 * day, {"duplicateRules/Account.TestRule.duplicateRule": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<DuplicateRule xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <actionOnInsert>Allow</actionOnInsert>\n    <isActive>false</isActive>\n    <masterLabel>TestRule2</masterLabel>\n</DuplicateRule>\n"})},
     Profile: {"Sales User": comp("Priya Nair", 1 * day, {"profiles/Sales User.profile": profileXml([fp("Invoice__c.Amount__c", true), "<custom>true</custom>", "<userLicense>Salesforce</userLicense>"])})},
@@ -211,6 +219,7 @@ function makeOrgs() {
     },
     RemoteSiteSetting: {},
     ExternalDataSource: {},
+    StandardValueSet: valueSets({LeadSource: ["Web", "Phone Inquiry", "Partner Referral"], Industry: ["Banking", "Energy"]}),
     SharingRules: {Case: comp("Deploy User", 30 * day, {"sharingRules/Case.sharingRules": sharingXml([ownerRule("Support_to_All", "Edit")])})},
     Profile: {"Sales User": comp("Deploy User", 30 * day, {"profiles/Sales User.profile": profileXml([fp("Invoice__c.Amount__c", false), "<custom>true</custom>", "<userLicense>Salesforce</userLicense>"])})},
     MatchingRules: {Account: comp("Autoproc", 40 * day, {"matchingRules/Account.matchingRule": matchXml([mrule("Standard_Account_Match", "Exact", "Active")])})},
@@ -234,6 +243,7 @@ function makeOrgs() {
 
 let orgs = makeOrgs();
 let failMode = "none";
+let lost = ""; // "Type:Name" listed but not retrieved
 let lastDeployPaths = [];
 let manual = freshManual();
 
@@ -250,6 +260,7 @@ export function resetRelease() {
   retrieves.clear();
   deploys.clear();
   failMode = "none";
+  lost = "";
 }
 
 function objectXml(o, fieldNames, ruleNames, withParent) {
@@ -298,6 +309,7 @@ function retrieveZip(org, members) {
   };
   for (const [type, names] of Object.entries(members)) {
     for (const n of names) {
+      if (lost === `${type}:${n}`) continue;
       if (type === "CustomObject") { if (org.CustomObject[n]) { const e = objEntry(n); e.parent = true; Object.keys(org.CustomObject[n].files.fields).forEach(f => e.fields.add(f)); Object.keys(org.CustomObject[n].files.rules || {}).forEach(r => e.rules.add(r)); } continue; }
       if (type === "CustomField" || type === "ValidationRule") {
         const [obj, child] = n.split(".");
@@ -447,7 +459,9 @@ export async function releaseSoap(raw, res) {
   if (/<met:retrieve>/.test(raw)) {
     const body = raw.replace(/met:/g, "");
     const id = "09S" + String(++seq).padStart(12, "0");
-    retrieves.set(id, {calls: 0, zip: retrieveZip(org, parsePackageXml(body.slice(body.indexOf("<unpackaged>"))))});
+    const want = parsePackageXml(body.slice(body.indexOf("<unpackaged>")));
+    retrieves.set(id, {calls: 0, zip: retrieveZip(org, want),
+      messages: (want.StandardValueSet || []).filter(n => !(org.StandardValueSet || {})[n]).map(n => `<messages><fileName>unpackaged/package.xml</fileName><problem>Entity of type 'StandardValueSet' named '${n}' cannot be found</problem></messages>`).join("")});
     send(env(`<retrieveResponse><result><done>false</done><id>${id}</id><state>Queued</state></result></retrieveResponse>`));
     return true;
   }
@@ -456,7 +470,7 @@ export async function releaseSoap(raw, res) {
     if (!r) return send(env("<checkRetrieveStatusResponse><result><done>true</done><status>Failed</status><errorMessage>Unknown retrieve</errorMessage></result></checkRetrieveStatusResponse>")), true;
     r.calls++;
     const done = r.calls >= 2;
-    send(env(`<checkRetrieveStatusResponse><result><done>${done}</done><status>${done ? "Succeeded" : "InProgress"}</status>${done ? `<zipFile>${r.zip}</zipFile>` : ""}</result></checkRetrieveStatusResponse>`));
+    send(env(`<checkRetrieveStatusResponse><result><done>${done}</done>${done ? r.messages : ""}<status>${done ? "Succeeded" : "InProgress"}</status>${done ? `<zipFile>${r.zip}</zipFile>` : ""}</result></checkRetrieveStatusResponse>`));
     return true;
   }
   if (/<met:deploy>/.test(raw)) {
@@ -530,6 +544,7 @@ export function releaseRest(req, res, url, json) {
   if (url.pathname === "/mock-release") {
     if (url.searchParams.get("fail")) failMode = url.searchParams.get("fail");
     if (url.searchParams.get("reset")) resetRelease();
+    if (url.searchParams.get("lose")) lost = url.searchParams.get("lose") === "none" ? "" : url.searchParams.get("lose");
     // Someone edits a class in UAT after you compared (overwrite check).
     const touch = url.searchParams.get("touch");
     if (touch && orgs.target.ApexClass[touch]) { orgs.target.ApexClass[touch].at = when(0); orgs.target.ApexClass[touch].by = "Priya Nair (UAT)"; }

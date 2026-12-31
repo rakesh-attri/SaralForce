@@ -40,6 +40,17 @@ const FF_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const FF_DATETIME_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/;
 
 const FF_NUMBER_TYPES = ["int", "double", "currency", "percent"];
+const FF_PLAIN_NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+// Thousands separators only in their proper place. "0,123" and "12,5" are
+// decimal commas: dropping the comma would change the value.
+const FF_GROUPED_NUMBER = /^[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/;
+
+// The number as Salesforce accepts it, or null when it is not a valid one.
+function ffPlainNumber(value) {
+  const v = String(value == null ? "" : value).trim();
+  if (FF_PLAIN_NUMBER.test(v)) return v;
+  return FF_GROUPED_NUMBER.test(v) ? v.replace(/,/g, "") : null;
+}
 
 // Rewrites a cell into the form Salesforce accepts, for exactly the lenient
 // spellings ffValidateImport lets through: yes/y/on/1 and no/n/off/0 become
@@ -53,12 +64,77 @@ function ffNormalizeImportValue(value, type) {
     if (FF_BOOL_TRUE.test(v)) return "true";
     if (FF_BOOL_FALSE.test(v)) return "false";
   } else if (FF_NUMBER_TYPES.includes(t)) {
-    if (v.includes(",") && !isNaN(Number(v.replace(/,/g, "")))) return v.replace(/,/g, "");
+    if (FF_GROUPED_NUMBER.test(v)) return ffPlainNumber(v);
   } else if (t === "datetime") {
     const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{1,2}):(\d{2})(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/.exec(v);
     if (m) return `${m[1]}T${m[2].padStart(2, "0")}:${m[3]}${m[4] || ":00"}${m[5] || ""}${m[6] || ""}`;
   }
   return value;
+}
+
+// Mapping mistakes that would lose data without a word: a column mapped to a
+// field the object does not have, two columns mapped to one field, and a
+// mapped header that appears twice in the file (its columns share one value).
+// Only columns of the loaded file count. Returns messages naming the columns.
+function ffMappingProblems({headers, fieldMap, fields}) {
+  const known = new Set((fields || []).filter(f => f && f.name).map(f => f.name));
+  const out = [];
+  const byField = {};
+  for (const hd of new Set(headers || [])) {
+    const fa = (fieldMap || {})[hd];
+    if (!fa) continue;
+    if (!known.has(fa)) out.push(`Column "${hd}" is mapped to "${fa}", which is not a field on this object.`);
+    const times = headers.filter(x => x === hd).length;
+    if (times > 1) out.push(`Header "${hd}" is used by ${times} columns in the CSV. Rename them so each has its own name.`);
+    (byField[fa] = byField[fa] || []).push(hd);
+  }
+  for (const [fa, cols] of Object.entries(byField)) {
+    if (cols.length > 1) out.push(`Columns ${cols.map(c => `"${c}"`).join(", ")} are all mapped to ${fa}. Map only one of them.`);
+  }
+  return out;
+}
+
+// CSV records → rows ready to send: {index, body, idVal, extVal, hasValue}.
+// A row whose number can't be read safely (12,5 or 1.234,56) is never sent:
+// it comes back in `blocked` as {row, index, message} instead.
+function ffPrepareRows({records, fieldMap, fields, operation, externalId, autoTrim, ignoreBlanks}) {
+  const typeOf = {};
+  for (const f of fields || []) if (f && f.name) typeOf[f.name] = String(f.type || "").toLowerCase();
+  const active = Object.entries(fieldMap || {}).filter(([, fa]) => fa && fa in typeOf);
+  const rows = [];
+  const blocked = [];
+  (records || []).forEach((rec, index) => {
+    const body = {};
+    const bad = [];
+    let hasValue = false;
+    let idVal = null;
+    let extVal = null;
+    for (const [col, fa] of active) {
+      let v = rec[col];
+      if (v == null) continue;
+      v = String(v);
+      if (autoTrim) v = v.trim();
+      if (v === "" && ignoreBlanks) continue;
+      hasValue = true;
+      if (v === "") {
+        body[fa] = null; // explicit blank (clears the field on update)
+        continue;
+      }
+      if (FF_NUMBER_TYPES.includes(typeOf[fa]) && v.trim() !== "" && ffPlainNumber(v) == null) {
+        bad.push(`${fa}: "${v.trim()}" is not a valid number`);
+        continue;
+      }
+      // Send what Validate Data accepts in the form Salesforce accepts
+      // (yes → true, 1,234.56 → 1234.56, "2026-01-31 10:00" → ISO).
+      v = ffNormalizeImportValue(v, typeOf[fa]);
+      if (fa === "Id") idVal = v;
+      if (fa === externalId) extVal = v;
+      body[fa] = v;
+    }
+    if (bad.length) blocked.push({row: index + 2, index, message: bad.join("; ")});
+    else if (hasValue || operation === "delete" || operation === "hardDelete") rows.push({index, body, idVal, extVal, hasValue});
+  });
+  return {rows, blocked};
 }
 
 // Bulk API 2.0 ingest CSV for prepared rows: one header line of target field
@@ -92,7 +168,9 @@ function ffBuildBulkCsv(rows, targets, opts) {
 function ffValidateImport(opts) {
   const headers = opts.headers || [];
   const records = opts.records || [];
-  const fieldMap = opts.fieldMap || {};
+  // A loaded template can map columns this file does not have: ignore those.
+  const inFile = new Set(headers);
+  const fieldMap = Object.fromEntries(Object.entries(opts.fieldMap || {}).filter(([hd]) => inFile.has(hd)));
   const fields = opts.fields || [];
   const operation = opts.operation || "insert";
   const externalId = opts.externalId || "";
@@ -192,8 +270,10 @@ function ffValidateImport(opts) {
       };
       if (t === "boolean" && !FF_BOOL_TRUE.test(v) && !FF_BOOL_FALSE.test(v)) {
         err(`"${v}" is not a valid boolean`, "Use true/false (or 1/0)");
-      } else if (FF_NUMBER_TYPES.includes(t) && isNaN(Number(v.replace(/,/g, "")))) {
-        err(`"${v}" is not a valid number`, "Use a plain number, e.g. 1234.56");
+      } else if (FF_NUMBER_TYPES.includes(t) && ffPlainNumber(v) == null) {
+        err(`"${v}" is not a valid number`, v.includes(",")
+          ? "Use a point for decimals, e.g. 1234.56 (a comma only separates thousands: 1,234.56). This row will not be sent"
+          : "Use a plain number, e.g. 1234.56. This row will not be sent");
       } else if (t === "date" && !FF_DATE_RE.test(v)) {
         err(`"${v}" is not a valid date`, "Use YYYY-MM-DD");
       } else if (t === "datetime" && !FF_DATETIME_RE.test(v)) {
@@ -312,7 +392,9 @@ function ffFailChunk(send, message) {
 
 // Result files for a Data API run, shaped like the Bulk 2.0 ones: the source
 // CSV columns prefixed with sf__Id (+ sf__Created for upsert) or sf__Error.
-function ffDataResultFiles({headers, records, successes, failures, operation, lineEnding}) {
+// unknown (sent, but Salesforce's answer never arrived) and notSent rows get
+// files of their own: neither is a failure.
+function ffDataResultFiles({headers, records, successes, failures, unknown, notSent, operation, lineEnding}) {
   const opts = {delimiter: ",", lineEnding, guardFormulas: true};
   const pick = (index) => (index != null && records && records[index]) || {};
   const okCols = ["sf__Id"].concat(operation === "upsert" ? ["sf__Created"] : [], headers || []);
@@ -321,12 +403,16 @@ function ffDataResultFiles({headers, records, successes, failures, operation, li
     sf__Created: s.created == null ? "" : String(s.created)
   }));
   const errCols = ["sf__Error"].concat(headers || []);
-  const errRows = (failures || []).map(f => Object.assign({}, pick(f.index), {sf__Error: f.message}));
-  return {
+  const errFile = (list) => list && list.length
+    ? toCsv(errCols, list.map(f => Object.assign({}, pick(f.index), {sf__Error: f.message})), opts) : "";
+  const files = {
     success: okRows.length ? toCsv(okCols, okRows, opts) : "",
-    failed: errRows.length ? toCsv(errCols, errRows, opts) : ""
+    failed: errFile(failures)
   };
+  if (unknown) files.unknown = errFile(unknown);
+  if (notSent) files.notSent = errFile(notSent);
+  return files;
 }
 
-export {ffSuggestFieldMap, ffValidateImport, ffNormalizeImportValue, ffBuildBulkCsv,ffCollectionsChunkSize, ffBuildCollectionsChunk,
+export {ffSuggestFieldMap, ffValidateImport, ffNormalizeImportValue, ffMappingProblems, ffPrepareRows, ffBuildBulkCsv, ffCollectionsChunkSize, ffBuildCollectionsChunk,
   ffFormatSaveErrors, ffMapSaveResults, ffFailChunk, ffDataResultFiles};

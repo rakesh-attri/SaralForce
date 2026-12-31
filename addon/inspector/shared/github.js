@@ -28,7 +28,7 @@ async function gh(cfg, path, {method = "GET", body} = {}) {
       headers: {
         Authorization: "Bearer " + cfg.token,
         Accept: "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
+        "X-GitHub-Api-Version": "2026-03-10",
         ...(body ? {"Content-Type": "application/json"} : {})
       },
       body: body ? JSON.stringify(body) : undefined
