@@ -7,6 +7,7 @@ import {FFBadge} from "../shared/ui.js";
 import {logsAskLlm} from "../shared/ai.js";
 import {AnalysisReport} from "../shared/analysis-report.js";
 import {useFfSession} from "../shared/session-state.js";
+import {LimitsTrendCard} from "./org-limits-trend.js";
 
 const h = React.createElement;
 
@@ -244,6 +245,8 @@ function OrgTab() {
           h("div", {className: "insp-hint-strip", style: {margin: "10px 0 0"}},
             "Data/File storage not returned — requires the Manage Users permission.")
       ),
+
+      h(LimitsTrendCard, {limits: info.limits}),
 
       // Permission sets — counts + searchable list.
       h(PermSetsCard, {info}),

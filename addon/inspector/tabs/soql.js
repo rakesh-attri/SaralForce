@@ -13,6 +13,8 @@ import {ffGetObjects, ffApiModeOf, ffDescribeObject, toolingListObjects} from ".
 import {Celebrate} from "../shared/celebrate.js";
 import {soqlHighlight} from "../shared/highlight.js";
 import {useSoqlAutocomplete} from "../shared/soql-autocomplete.js";
+import {fetchPlan, PlanCard} from "./soql-plan.js";
+import {RestoreSelected} from "./soql-restore.js";
 import {buildDetailRows, fetchFullRecord, RecordDetailPanel} from "./records.js";
 
 const h = React.createElement;
@@ -157,6 +159,18 @@ function SoqlTab() {
 
   // One query at a time: a second start (Ctrl+Enter, History) while one is
   // in flight is ignored, so an older response can never replace a newer one.
+  const [plan, setPlan] = React.useState(null);
+  const planSeq = React.useRef(0);
+  const showPlan = async () => {
+    const mine = ++planSeq.current;
+    setPlan({query, busy: true});
+    try {
+      const p = await fetchPlan(query, {tooling: useTooling});
+      if (mine === planSeq.current) setPlan({query, plan: p});
+    } catch (e) { if (mine === planSeq.current) setPlan({query, error: e.message}); }
+  };
+  const closePlan = () => { planSeq.current++; setPlan(null); };
+
   const runningRef = React.useRef(false);
   const run = async (overrideQuery) => {
     if (runningRef.current) return;
@@ -171,7 +185,7 @@ function SoqlTab() {
     try {
       const r = await runSoql(q, limit, {tooling: useTooling, allRows: useRecycle});
       const flat = r.records.map(r => flattenRecord(r));
-      setResult({...r, rows: flat, columns: columnsOf(flat)});
+      setResult({...r, rows: flat, columns: columnsOf(flat), recycle: useRecycle, object: soqlFromObject(q)});
       setResultFilter("");
       setPage(0);
       setCeleb(c => c + 1);
@@ -921,8 +935,15 @@ function SoqlTab() {
             disabled: loading,
             onClick: () => run()
           }, loading ? "Running…" : "▶ Run SOQL",
-            h("span", {className: "sq3-kbd-hint"}, "Ctrl+Enter"))
+            h("span", {className: "sq3-kbd-hint"}, "Ctrl+Enter")),
+          h("button", {
+            className: "btn btn-secondary",
+            disabled: !query.trim() || !!(plan && plan.busy),
+            title: "How would Salesforce run this query? Is it selective? The query is not run.",
+            onClick: showPlan
+          }, "Plan")
         ),
+        plan && h(PlanCard, {state: plan, changed: plan.query !== query, recycle: useRecycle, onClose: closePlan}),
 
       ), // soql-area-editor
 
@@ -1056,6 +1077,8 @@ function SoqlTab() {
             })
           )
         ),
+        result.recycle && result.object && !countOnly && h(RestoreSelected, {object: result.object,
+          rows: result.rows.filter((r, i) => selected.has(i)), hasId: (result.columns || []).includes("Id")}),
         result.columns && result.columns.some(c => String(c).toLowerCase() === "id") &&
           h("div", {className: "soql-id-hint"}, "Click on ID to Show All Data"),
         result.truncated &&

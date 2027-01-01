@@ -14,6 +14,13 @@ const jobs = new Map();
 // Records written here, by Id, so an undo can be tried: a record never seen
 // before reads as "Old <field>". GET /services/mock-import?edit=<Id> changes one, ?reset=1 forgets all.
 const saved = new Map();
+// Deleted records, still in the Recycle Bin.
+const bin = new Map();
+function fillBin() {
+  bin.clear();
+  for (const [i, Name] of ["Northwind Traders", "Umbrella Retail", "Stark Industries"].entries()) bin.set(`00100000000BIN${i}AAA`, {Id: `00100000000BIN${i}AAA`, Name, Industry: ["Retail", "Retail", "Energy"][i]});
+}
+fillBin();
 let stamp = 0;
 const nextStamp = () => new Date(Date.UTC(2026, 11, 31, 10, 0, ++stamp)).toISOString().replace("Z", "+0000");
 function recordOf(id) {
@@ -61,10 +68,34 @@ function jobState(job) {
 export function importRest(req, res, url, json) {
   const p = url.pathname;
   if (p === "/services/mock-import") {
-    if (url.searchParams.get("reset")) saved.clear();
+    if (url.searchParams.get("reset")) { saved.clear(); fillBin(); }
     const edit = url.searchParams.get("edit");
     if (edit) write(edit, {Name: "Edited later", Industry: "Edited later"});
-    json(res, 200, {...received, saved: [...saved.values()].filter(Boolean)});
+    json(res, 200, {...received, saved: [...saved.values()].filter(Boolean), bin: [...bin.keys()]});
+    return true;
+  }
+  const soql = url.searchParams.get("q") || "";
+  if (/\/queryAll\/?$/.test(p) && /\bFROM Account\b/i.test(soql)) {
+    const ids = (/Id IN \(([^)]*)\)/i.exec(soql) || [])[1];
+    const rows = ids == null ? [...bin.values()].map(r => ({...r, IsDeleted: true}))
+      : ids.split(",").map(s => s.replace(/'/g, "")).filter(id => bin.has(id) || saved.get(id)).map(Id => ({Id, IsDeleted: bin.has(Id)}));
+    json(res, 200, {totalSize: rows.length, done: true, records: rows.map(r => ({attributes: {type: "Account"}, ...r}))});
+    return true;
+  }
+  if (p.startsWith("/services/Soap/u/") && req.method === "POST") {
+    body(req, text => {
+      if (!/<urn:undelete>/.test(text)) { res.writeHead(500, {"Content-Type": "text/xml"}); res.end("<Fault><faultcode>sf:UNKNOWN</faultcode><faultstring>not in the mock</faultstring></Fault>"); return; }
+      const ids = [...text.matchAll(/<urn:ids>(\w+)<\/urn:ids>/g)].map(m => m[1]);
+      setTimeout(() => {
+        res.writeHead(200, {"Content-Type": "text/xml", "Access-Control-Allow-Origin": "*"});
+        res.end(`<soapenv:Envelope><soapenv:Body><undeleteResponse>${ids.map(id => {
+          if (!bin.has(id)) return "<result><errors><message>entity is not in the recycle bin</message><statusCode>UNDELETE_FAILED</statusCode></errors><id></id><success>false</success></result>";
+          saved.set(id, bin.get(id));
+          bin.delete(id);
+          return `<result><id>${id}</id><success>true</success></result>`;
+        }).join("")}</undeleteResponse></soapenv:Body></soapenv:Envelope>`);
+      }, CALL_MS);
+    });
     return true;
   }
   const read = /\/composite\/sobjects\/(\w+)\/?$/.exec(p);
@@ -86,7 +117,7 @@ export function importRest(req, res, url, json) {
         json(res, 200, records.map(r => {
           if (/REJECT/.test(r.Name || "")) return {success: false, errors: [{statusCode: "FIELD_CUSTOM_VALIDATION_EXCEPTION", message: "Mock rule: this name is not allowed", fields: ["Name"]}]};
           const id = r.Id || newId("001");
-          if (req.method === "DELETE") saved.set(id, null);
+          if (req.method === "DELETE") { bin.set(id, saved.get(id) || {Id: id, Name: "Deleted here"}); saved.set(id, null); }
           else write(id, r);
           return {id, success: true, errors: []};
         }));

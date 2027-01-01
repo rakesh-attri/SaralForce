@@ -11,7 +11,7 @@ import {parseCsv} from "../../core/csv.js";
 import {isSfId} from "../../core/sf-id.js";
 
 // Rows an undo copy is kept for. An upsert is matched by query, 200 at a time.
-export const UNDO_LIMITS = {insert: 50000, update: 50000, upsert: 10000};
+export const UNDO_LIMITS = {insert: 50000, update: 50000, upsert: 10000, delete: 50000};
 export const UNDO_KEEP_RUNS = 5; // per org
 export const UNDO_KEEP_MS = 7 * 86400e3;
 
@@ -22,7 +22,7 @@ const uniqueIds = ids => [...new Map(ids.filter(isSfId).map(id => [id15(id), id]
 // Why no undo copy can be kept for this import, or "".
 export function undoUnavailable(operation, rowCount) {
   const max = UNDO_LIMITS[operation];
-  if (!max) return "Deletes have no undo here: restore the records from the Recycle Bin.";
+  if (!max) return "Hard Delete skips the Recycle Bin: it can't be undone.";
   return rowCount > max ? `More than ${max.toLocaleString()} rows: no undo copy is kept.` : "";
 }
 
@@ -31,6 +31,8 @@ export function undoUnavailable(operation, rowCount) {
 // was edited later.
 export function undoSpec({targets, fields, externalId, operation}) {
   const byName = new Map((fields || []).map(f => [f.name, f]));
+  // A delete needs no copy: the Recycle Bin has the records.
+  if (operation === "delete") return {fields: [], stamp: "", externalType: ""};
   const copy = new Set();
   for (const t of targets || []) {
     const f = byName.get(t);
@@ -138,6 +140,20 @@ export function planUndo({fields, stamp, before, after, saved, unsure = false, c
   return plan;
 }
 
+// The same for a delete: what is still in the Recycle Bin comes back.
+// state: see deletedState in undelete.js.
+export function planUndelete(ids, state) {
+  const plan = {restore: [], remove: [], undelete: [], gone: 0, already: 0, untouched: 0, changedSince: 0, unsure: 0};
+  for (const id of ids) {
+    const inBin = state.get(id15(id));
+    if (inBin) plan.undelete.push({id});
+    else if (inBin === false) plan.already++;
+    else plan.gone++;
+  }
+  plan.total = plan.undelete.length;
+  return plan;
+}
+
 // Left alone unless the user asks for it.
 export const heldBack = r => !!(r.changedSince || r.unsure);
 
@@ -147,7 +163,8 @@ export function undoRun(entry, plan, {includeChanged = false} = {}) {
   const pick = list => list.filter(r => includeChanged || !heldBack(r));
   const restore = pick(plan.restore);
   const remove = pick(plan.remove);
-  if (!restore.length && !remove.length) return null;
+  const undelete = plan.undelete || [];
+  if (!restore.length && !remove.length && !undelete.length) return null;
   const records = [];
   const row = (id, what, body) => {
     records.push({Id: id, Undo: what});
@@ -155,7 +172,8 @@ export function undoRun(entry, plan, {includeChanged = false} = {}) {
   };
   const groups = [
     {operation: "update", rows: restore.map(r => row(r.id, "Old values put back", r.values))},
-    {operation: "delete", rows: remove.map(r => row(r.id, "Created record deleted", {}))}
+    {operation: "delete", rows: remove.map(r => row(r.id, "Created record deleted", {}))},
+    {operation: "undelete", rows: undelete.map(r => row(r.id, "Deleted record restored", {}))}
   ].filter(g => g.rows.length);
   return {
     mode: "data", operation: "undo", undoOf: entry.id, undoSkipped: plan.total - records.length,
@@ -169,7 +187,7 @@ export function undoRun(entry, plan, {includeChanged = false} = {}) {
 // before start(run): closing the plan during the check stops the undo.
 // → {cancelled} | {started} | {plan, note?}
 export async function confirmUndo({shown, load, includeChanged, cancelled, start}) {
-  const sign = p => JSON.stringify([...p.restore, ...p.remove].map(r => [r.id, heldBack(r), r.values]));
+  const sign = p => JSON.stringify([...p.restore, ...p.remove, ...(p.undelete || [])].map(r => [r.id, heldBack(r), r.values]));
   const fresh = await load(); // undefined: the PIN was asked for and not given
   if (!fresh || cancelled()) return {cancelled: true};
   if (sign(fresh) !== sign(shown)) return {plan: fresh, note: "Some of these records changed while this was open. Check the numbers again."};
@@ -181,13 +199,13 @@ export async function confirmUndo({shown, load, includeChanged, cancelled, start
 const STILL_RUNNING = "This import is still running, here or in another Salesforce tab. Wait until it has ended.";
 
 // retrieve(object, ids, fields) → records or null each, in any order;
-// query(soql) → records. store: {put(entry), list(), remove(id),
+// query(soql) → records. deleted(object, ids) → what is in the Recycle Bin. store: {put(entry), list(), remove(id),
 // addRows(id, kind, rows) → {sessionOnly}, rows(id, kind), ids(id, kind)}; rows
 // with record values may need the PIN to read back, their Ids never do. org(): {id, host} of the open org.
 // isLive(id): is that run still going, here or in another tab? exclusive(id,
 // f): runs f unless another tab is already finishing that copy. bulkJob(id) →
 // {state, success?}: a Bulk job and, once it ended, its successful-records file.
-export function createImportUndo({retrieve, query, store, org, isLive = async () => false, exclusive = (id, f) => f(), bulkJob, now = () => Date.now()}) {
+export function createImportUndo({retrieve, query, deleted = async () => new Map(), store, org, isLive = async () => false, exclusive = (id, f) => f(), bulkJob, now = () => Date.now()}) {
   let entries = [];
   let version = 0; // of `entries`, so a slow re-read never brings back old ones
   const subs = new Set();
@@ -310,19 +328,22 @@ export function createImportUndo({retrieve, query, store, org, isLive = async ()
         list.push(...ids);
       }
     } else if (bulk) notes.push("The list of saved records could not be fetched, so this undo is incomplete. Get result files first, then undo.");
-    if (unknown && entry.operation !== "update") notes.push(`${unknown} row(s) had no answer from Salesforce. If they were created, an undo can't find them.`);
+    const deleting = entry.operation === "delete";
+    if (deleting) {
+      if (unknown !== 0) notes.push(`${unknown ? `${unknown} row(s) had no answer from Salesforce` : "This delete was cut off"}. Records it deleted without an answer are not listed here: look in the Recycle Bin.`);
+    } else if (unknown && entry.operation !== "update") notes.push(`${unknown} row(s) had no answer from Salesforce. If they were created, an undo can't find them.`);
     else if (unknown == null && entry.operation !== "update") notes.push("This import was cut off. Records created by the last rows sent may be missing here.");
 
     const old = [...new Map((await idsOf(entry.id, "before")).map(id => [id15(id), id])).values()];
     const unsure = unknown !== 0 || (bulk && success == null) || !!(w && w.failed);
     const savedSet = new Set(saved.map(id15));
     const mine = old.filter(id => unsure || savedSet.has(id15(id)));
-    if (!mine.length && !created.length && !notes.length) { await forget(entry.id); return; }
+    if (!mine.length && !created.length && !notes.length && !(deleting && saved.length)) { await forget(entry.id); return; }
 
     // Again (its result files were fetched later): only what is new is read. The
     // first copy must stay, or edits made since would look like the import's.
     const again = entry.state === "ready";
-    const next = {...entry, state: "ready", finishedAt: entry.finishedAt || finishedAt || now(), counts: {restore: mine.length, remove: created.length},
+    const next = {...entry, state: "ready", finishedAt: entry.finishedAt || finishedAt || now(), counts: {restore: mine.length, remove: created.length, ...(deleting ? {undelete: saved.length} : {})},
       note: notes.join(" "), unsure, late: again ? entry.late : !!late};
     try {
       const seenIds = new Set((await idsOf(entry.id, "after")).map(id15));
@@ -376,6 +397,10 @@ export function createImportUndo({retrieve, query, store, org, isLive = async ()
     if (kept && !ours(kept)) throw new Error("This import was made in another org.");
     const entry = await settle(id);
     if (!entry) throw new Error("This undo copy is no longer kept: there is nothing to undo.");
+    if (entry.operation === "delete") {
+      const ids = uniqueIds(await idsOf(id, "saved"));
+      return {entry, ...planUndelete(ids, await deleted(entry.object, ids, opts)), uncertain: false};
+    }
     const beforeRows = wide(await store.rows(id, "before"), entry.fields);
     const createdIds = await idsOf(id, "created");
     const saved = new Set((await idsOf(id, "saved")).map(id15));

@@ -403,8 +403,9 @@ export function ffRunSummary(run) {
       "The job may still be running in Salesforce: do not import the file again. Check again here, or look under Setup → Bulk Data Load Jobs."]};
   }
   const undoing = !!run.undoOf;
+  const restoring = run.operation === "undelete"; // from the Recycle Bin
   if (run.nothing || !run.result) {
-    return undoing ? {kind: "error", text: `Not undone: ${run.object}`, details: [run.error, "Nothing was changed."]}
+    return undoing || restoring ? {kind: "error", text: `Not ${undoing ? "undone" : "restored"}: ${run.object}`, details: [run.error, "Nothing was changed."]}
       : {kind: "error", text: `Not imported: ${run.object}${jobText}`, details: [run.error, "Nothing was imported."]};
   }
 
@@ -412,13 +413,13 @@ export function ffRunSummary(run) {
   const details = [];
   const interrupted = run.status === "interrupted";
   const parts = [
-    `${undoing ? "Undone" : "Imported"} ${r.ok == null ? "(number unknown)" : num(r.ok)}/${num(r.total)}`,
+    `${undoing ? "Undone" : restoring ? "Restored" : "Imported"} ${r.ok == null ? "(number unknown)" : num(r.ok)}/${num(r.total)}`,
     r.failed == null ? "number of failed rows unknown" : `${num(r.failed)} failed`
   ];
   if (r.unknown) parts.push(`${num(r.unknown)} outcome unknown`);
   if (r.unprocessed) parts.push(`${num(r.unprocessed)} not processed`);
   if (r.notSent) parts.push(`${num(r.notSent)} not sent`);
-  let text = (interrupted ? `${undoing ? "Undo" : "Import"} interrupted. ` : "") + `${parts[0]} — ${parts.slice(1).join(" · ")}${jobText}`;
+  let text = (interrupted ? `${undoing ? "Undo" : restoring ? "Restore" : "Import"} interrupted. ` : "") + `${parts[0]} — ${parts.slice(1).join(" · ")}${jobText}`;
   if (r.created != null && r.ok != null) text += ` · ${num(r.created)} created, ${num(r.ok - r.created)} updated`;
 
   if (run.status === "error" && run.error) details.push(run.job ? `The Bulk job failed: ${run.error}` : run.error);
@@ -429,13 +430,17 @@ export function ffRunSummary(run) {
     if (r.unknown) details.push(`${num(r.unknown)} record(s) were sent, but the answer never arrived.`);
     if (run.undoSkipped) details.push(`${num(run.undoSkipped)} record(s) that changed after the import, or may have, were left as they are.`);
     if (r.failed || r.unknown || r.notSent) details.push("Undo the import again to finish: records already put back are skipped.");
+  } else if (restoring) {
+    if (interrupted) details.push("The panel was closed during the restore, which stopped it.");
+    if (r.stopReason === "user") details.push("Stopped by you. Records already restored stay restored.");
+    if (r.unknown) details.push(`${num(r.unknown)} record(s) were sent, but the answer never arrived. Restoring them again is safe: one that is back is reported as not in the Recycle Bin.`);
   } else if (interrupted) {
     details.push(`The panel was closed during this Data API import${run.fileName ? ` of ${run.fileName}` : ""}, which stopped it.`);
     if (r.unknown) details.push(`${num(r.unknown)} row(s) had been sent without an answer (${rowsText(r.unknownRows).toLowerCase()} of the file). ${CHECK_FIRST}`);
   } else if (r.unknown) {
     details.push(`${num(r.unknown)} row(s) were sent, but the answer never arrived (${r.unknownMessage}). ${CHECK_FIRST} The import stopped there.`);
   }
-  if (r.stopReason === "user" && !undoing) details.push("Stopped by you. Rows already sent stay changed.");
+  if (r.stopReason === "user" && !undoing && !restoring) details.push("Stopped by you. Rows already sent stay changed.");
   if (r.stopReason === "partial") {
     details.push("Stopped early: Allow partial success is off, so the call that had a failure was rolled back and nothing after it was sent. " +
       "Calls completed before it stay saved.");
@@ -445,9 +450,9 @@ export function ffRunSummary(run) {
       (run.blocked > run.blockedSample.length ? "; …" : ""));
   }
   const stopped = (r.notSent || 0) - (run.blocked || 0);
-  if (stopped > 0 && !undoing) details.push(`${num(stopped)} row(s) were not sent${interrupted ? `: everything after row ${r.lastRow} of the file` : ""}.`);
+  if (stopped > 0 && !undoing && !restoring) details.push(`${num(stopped)} row(s) were not sent${interrupted ? `: everything after row ${r.lastRow} of the file` : ""}.`);
   for (const f of r.fileErrors || []) details.push(`The ${f.label} file could not be fetched (${f.message}). The count comes from the job itself.`);
-  if (r.failures && r.failures.length) details.push("First errors: " + r.failures.slice(0, 3).map(f => (undoing ? "" : `row ${f.row}: `) + f.message).join("; "));
+  if (r.failures && r.failures.length) details.push("First errors: " + r.failures.slice(0, 3).map(f => (undoing || restoring ? "" : `row ${f.row}: `) + f.message).join("; "));
   if (r.failureSample && r.failureSample.length) details.push("Failed rows: " + r.failureSample.slice(0, 2).join(" | "));
 
   const bad = interrupted || run.status === "error" || r.unknown > 0;

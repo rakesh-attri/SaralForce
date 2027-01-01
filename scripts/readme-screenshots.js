@@ -167,6 +167,52 @@ const SHOTS = {
     await wait(page, 400);
     await show(page, ".md-top", 10);
   },
+  "soql-plan": async (page) => {
+    await tab(page, "soql");
+    await setTextarea(page, ".sq3-editor-card textarea", "SELECT Id, Name FROM Account WHERE Industry = 'Energy'");
+    await click(page, /^Plan$/, 1200);
+  },
+  "recycle-restore": async (page) => {
+    await fetch(`${BASE_URL}/services/mock-import?reset=1`);
+    await tab(page, "soql");
+    await page.getByLabel(/Recycle Bin/).first().check({force: true});
+    await setTextarea(page, ".sq3-editor-card textarea", "SELECT Id, Name, Industry, IsDeleted FROM Account WHERE IsDeleted = true");
+    await click(page, "Run SOQL", 1500);
+    const ticks = page.locator(".soql-results-table tbody input[type=checkbox]");
+    await ticks.nth(0).check();
+    await ticks.nth(1).check();
+    await show(page, ".sq3-results-card", 300);
+  },
+  "events": async (page) => {
+    await tab(page, "events");
+    await page.getByLabel("Add an event").fill("Order Event");
+    await page.getByRole("option", {name: /Order Event/}).first().click();
+    await page.getByLabel("Add an event").fill("Account Change");
+    await page.getByRole("option", {name: /Account Change/}).first().click();
+    await page.getByLabel("Start with").selectOption("all");
+    await click(page, "▶ Watch", 1500);
+    await page.locator(".ev-head").nth(1).click();
+    await wait(page, 300);
+  },
+  "metadata-agents": async (page) => {
+    await tab(page, "metadata");
+    await click(page, "Agents", 1500);
+    await page.locator(".md-row", {hasText: "Billing_Assistant"}).click();
+    await page.waitForSelector(".ag-sub", {timeout: 20000});
+    await show(page, ".md-detail", 10);
+  },
+  "limits-trend": async (page) => {
+    await page.evaluate(() => {
+      const t0 = Date.now();
+      const points = Array.from({length: 44}, (_, i) => ({t: t0 - (43 - i) * 86400e3 - 3600e3, v: {DataStorageMB: [3400 + i * 18, 5000], FileStorageMB: [9000 + i * 30, 20480],
+        DailyApiRequests: [3000 + (i * 7919) % 5200, 15000], DailyAsyncApexExecutions: [20000 + (i * 104729) % 60000, 250000]}}));
+      globalThis.localStorage.setItem("chrome.storage:sfoc_limits:FAKE_SESSION", JSON.stringify(points));
+    });
+    await tab(page, "org");
+    await page.waitForSelector(".lt-grid");
+    await wait(page, 800);
+    await show(page, "[data-testid=limits-trend]", 120);
+  },
   "production-warning": async (page) => {
     await fetch(`${BASE_URL}/mock-org?production=1`);
     try {

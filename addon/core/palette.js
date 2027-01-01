@@ -21,7 +21,7 @@ const TOOL_WORDS = {
 const META_KINDS = [
   ["apex", "Apex classes", "code"], ["triggers", "Apex triggers", "code"], ["pages", "Visualforce pages", ""], ["lwc", "Lightning web components", "lwc javascript"],
   ["aura", "Aura components", ""], ["flows", "Flows and Flow Scanner", "flow scan check problems loops fault automation process builder"], ["rules", "Validation rules", "formula error"],
-  ["cmdt", "Custom metadata types", "mdt records configuration"], ["schema", "Schema", "fields data quality where used er diagram"], ["guide", "Org Handbook", "documentation guide"]
+  ["cmdt", "Custom metadata types", "mdt records configuration"], ["agents", "Agents", "agentforce agent subagent topic action ai"], ["schema", "Schema", "fields data quality where used er diagram"], ["guide", "Org Handbook", "documentation guide"]
 ];
 
 // tabs: the Inspector's tab registry.

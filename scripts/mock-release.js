@@ -8,6 +8,7 @@ import {writeZip, readZip, base64ToBytes, bytesToBase64, bytesToText} from "../a
 import {parsePackageXml, splitParentFile, pathToComponent, registerTypes, assembleParentFile, TYPE_BY_NAME} from "../addon/core/deploy.js";
 import {permissionSetDescribe} from "./mock-access-metadata.js";
 import {dataMapperFiles, omniProcessFiles} from "./mock-omni.js";
+import {agentFiles} from "./mock-agents.js";
 
 // UAT's profiles and permission sets for the Access compare across orgs:
 // the same System Administrator profile, without Modify / View All Data and
@@ -158,6 +159,7 @@ function makeOrgs() {
     NamedCredential: {
       Payment_Gateway: comp("Shivam Ojha", 0.1 * day, {"namedCredentials/Payment_Gateway.namedCredential": meta("NamedCredential", "\n    <endpoint>https://pay.example.com/v2</endpoint>\n    <label>Payment Gateway</label>\n    <principalType>NamedUser</principalType>").replace("<apiVersion>68.0</apiVersion>", "").replace("<status>Active</status>", "")})
     },
+    ...agentFiles(comp, day),
     RemoteSiteSetting: {
       PayGateway_Sandbox: comp("Shivam Ojha", 0.05 * day, {"remoteSiteSettings/PayGateway_Sandbox.remoteSite": meta("RemoteSiteSetting", "\n    <isActive>true</isActive>\n    <url>https://sandbox.pay.example.com</url>").replace("<apiVersion>68.0</apiVersion>", "").replace("<status>Active</status>", "")}, 0.05 * day)
     },
@@ -298,7 +300,7 @@ function listRows(org, type) {
 
 const RELEASE_TYPES = new Set(["ApexClass", "ApexTrigger", "LightningComponentBundle", "Flow", "CustomObject", "CustomField", "ValidationRule", "Layout",
   "NamedCredential", "RemoteSiteSetting", "ExternalDataSource", "WorkflowRule", "WorkflowAlert", "WorkflowFieldUpdate", "WorkflowOutboundMessage", "WorkflowTask",
-  "ExperienceBundle", "OmniScript", "OmniDataTransform", "OmniIntegrationProcedure", "DecisionTable", "Settings", "Profile", "MatchingRule", "DuplicateRule", "SharingRules"]);
+  "ExperienceBundle", "OmniScript", "OmniDataTransform", "OmniIntegrationProcedure", "DecisionTable", "Settings", "Profile", "MatchingRule", "DuplicateRule", "SharingRules", "AiAgentDefinition", "AiAgentDefinitionVersion", "GenAiPlugin", "GenAiFunction"]);
 
 function retrieveZip(org, members) {
   const files = new Map();

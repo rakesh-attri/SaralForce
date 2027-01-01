@@ -121,6 +121,8 @@ export const METADATA_TYPES = [
   {name: "GenAiPromptTemplate", label: "Prompt template", dir: "genAiPromptTemplates", suffix: "genAiPromptTemplate"},
   {name: "GenAiPlugin", label: "Agent topic", dir: "genAiPlugins", suffix: "genAiPlugin"},
   {name: "GenAiFunction", label: "Agent action", dir: "genAiFunctions", bundle: true},
+  {name: "AiAgentDefinition", label: "Agent", dir: "aiAgents", suffix: "aiAgentDefinition"},
+  {name: "AiAgentDefinitionVersion", label: "Agent version", dir: "aiAgentDefinitionVersions", bundle: true},
   {name: "Bot", label: "Bot / agent", dir: "bots", suffix: "bot"}
 ];
 
@@ -229,7 +231,7 @@ export const TYPE_PRESETS = [
   {id: "settings", label: "Org settings", types: ["Settings"]},
   {id: "experience", label: "Experience", types: ["Network", "CustomSite", "ExperienceBundle", "DigitalExperienceBundle", "DigitalExperienceConfig", "NavigationMenu", "BrandingSet", "SiteDotCom"]},
   {id: "translations", label: "Translations", types: ["Translations", "CustomObjectTranslation", "StandardValueSetTranslation", "GlobalValueSetTranslation"]},
-  {id: "ai", label: "AI & Agentforce", types: ["GenAiFunction", "GenAiPlugin", "GenAiPromptTemplate", "GenAiPromptTemplateActv", "Bot", "BotVersion", "AiAuthoringBundle"]},
+  {id: "ai", label: "AI & Agentforce", types: ["AiAgentDefinition", "AiAgentDefinitionVersion", "GenAiFunction", "GenAiPlugin", "GenAiPromptTemplate", "GenAiPromptTemplateActv", "Bot", "BotVersion", "AiAuthoringBundle"]},
   {id: "omni", label: "OmniStudio", types: ["OmniScript", "OmniUiCard", "OmniDataTransform", "OmniIntegrationProcedure"]}
 ];
 
