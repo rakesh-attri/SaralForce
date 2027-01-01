@@ -43,6 +43,7 @@ html.dark .sf-confirm-overlay, html[data-theme="dark"] .sf-confirm-overlay {
 .sf-confirm-dialog:focus { outline: none; }
 .sf-confirm-title { margin: 0 0 8px; font-size: 16px; font-weight: 700; line-height: 1.3; }
 .sf-confirm-message { margin: 0 0 18px; font-size: 13px; line-height: 1.5; color: var(--sfc-muted); white-space: pre-wrap; }
+.sf-confirm-check { display: flex; align-items: center; gap: 8px; margin: 0 0 16px; font-size: 13px; cursor: pointer; }
 .sf-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .sf-confirm-btn {
   font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
@@ -67,10 +68,11 @@ let seq = 0;
 
 function ConfirmModal(props) {
   const h = React.createElement;
-  const {title, message, confirmLabel, cancelLabel, danger, onClose, idBase} = props;
+  const {title, message, confirmLabel, cancelLabel, danger, check, onCheck, onClose, idBase} = props;
   const dialogRef = React.useRef(null);
   const cancelRef = React.useRef(null);
   const confirmRef = React.useRef(null);
+  const checkRef = React.useRef(null);
 
   React.useEffect(() => {
     // Danger dialogs default to the safe choice.
@@ -86,7 +88,7 @@ function ConfirmModal(props) {
       return;
     }
     if (e.key === "Tab") {
-      const items = [cancelRef.current, confirmRef.current].filter(Boolean);
+      const items = [checkRef.current, cancelRef.current, confirmRef.current].filter(Boolean);
       const idx = items.indexOf(document.activeElement);
       e.preventDefault();
       const next = e.shiftKey
@@ -117,6 +119,8 @@ function ConfirmModal(props) {
   },
   h("h2", {id: idBase + "-title", className: "sf-confirm-title"}, title),
   h("p", {id: idBase + "-desc", className: "sf-confirm-message"}, message),
+  check && h("label", {className: "sf-confirm-check"},
+    h("input", {ref: checkRef, type: "checkbox", onChange: e => onCheck(e.target.checked)}), check),
   h("div", {className: "sf-confirm-actions"},
     h("button", {
       ref: cancelRef, type: "button", className: "sf-confirm-btn",
@@ -158,6 +162,8 @@ export function confirmDialog(opts) {
       confirmLabel: o.confirmLabel || "Confirm",
       cancelLabel: o.cancelLabel || "Cancel",
       danger: !!o.danger,
+      check: o.check || "",
+      onCheck: o.onCheck || (() => {}),
       onClose,
       idBase
     });

@@ -4,12 +4,13 @@ import {sfConn, apiVersion} from "../../inspector.js";
 import {safeCopyText} from "../../utils.js";
 import {confirmDialog} from "../../ui/confirm.js";
 import {
-  METHODS, WRITE_METHODS, REST_PRESETS, SOAP_APIS, SESSION_PLACEHOLDER,
+  METHODS, WRITE_METHODS, changesOrg, REST_PRESETS, SOAP_APIS, SESSION_PLACEHOLDER,
   withVersion, normalizePath, soapTemplate, prettyBody, apiLinks, addHistory, byteSize
 } from "../../core/api-explorer.js";
 import {downloadText} from "../shared/csv.js";
 import {FFBadge, EmptyState} from "../shared/ui.js";
 import {ffLoadJson, ffSaveJson, useFfSession} from "../shared/session-state.js";
+import {okInProduction} from "../shared/production.js";
 
 const h = React.createElement;
 const HISTORY_KEY = "ff_api_history";
@@ -93,7 +94,8 @@ function ApiTab() {
       const ok = await confirmDialog({title: "Send a DELETE request?", message: `${req.path}\n\nThis can delete data in the org.`,
         confirmLabel: "Send DELETE", danger: true});
       if (!ok) return;
-    }
+    } else if (changesOrg(req) && !await okInProduction("api-write", {title: "Send this request to production?", confirmLabel: "Send",
+      message: `${req.method} ${req.path}\n\nThis can change data or settings in the org.`})) return;
     if (req.mode === "rest") setPath(req.path);
     setBusy(true);
     try {

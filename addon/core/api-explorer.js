@@ -5,6 +5,14 @@
 export const METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE"];
 export const WRITE_METHODS = new Set(["POST", "PATCH", "PUT", "DELETE"]);
 
+// Can this request change the org? Unsure counts as yes.
+export function changesOrg({mode, method, path = "", body = ""}) {
+  if (mode !== "soap") return WRITE_METHODS.has(method) || /\/executeAnonymous\b/i.test(path);
+  const inside = String(body || "").replace(/<!--[\s\S]*?-->/g, "").split(/<(?:[\w-]+:)?Body\b[^>]*>/)[1] || "";
+  const call = (/<(?:[\w-]+:)?(\w+)/.exec(inside) || [])[1] || "";
+  return !/^(get|describe|query|search|retrieve|list|read|check)/.test(call);
+}
+
 // Ready-made requests. {v} is replaced with the API version.
 export const REST_PRESETS = [
   {group: "Org", label: "API versions", method: "GET", path: "/services/data/"},

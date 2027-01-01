@@ -14,6 +14,7 @@ import {useSfTimeZoneTick, fmtDateTime, fmtNum} from "../shared/format.js";
 import {ffIcon, FF_I_CLOCK, FF_I_BOOKMARK, FF_I_DOC, FF_I_ZAP} from "../shared/icons.js";
 import {ffLoadJson, ffSaveJson, useFfSession} from "../shared/session-state.js";
 import {ffDescribeObject} from "../shared/describe.js";
+import {okInProduction, orgKind} from "../shared/production.js";
 
 const h = React.createElement;
 
@@ -516,9 +517,9 @@ function ImportTab() {
   const needsConfirm = opDef.destructive;
   // A separate dialog, not a second click on the same button: a double-click
   // must never run a delete. Updates to production are confirmed too.
-  const confirmRun = (spec) => {
+  const confirmRun = async (spec) => {
     const host = sfConn.instanceHostname || "";
-    const isProd = localStorage.getItem(host + "_isSandbox") === "false";
+    const isProd = await orgKind() === "production";
     const what = `${fmtNum(spec.rows.length)} ${spec.object} record(s)`;
     const where = host ? ` in ${host}${isProd ? " (production)" : ""}` : "";
     if (needsConfirm) {
@@ -541,7 +542,8 @@ function ImportTab() {
         confirmLabel: opDef.label, danger: true
       });
     }
-    return true;
+    return operation !== "insert" || okInProduction("import-insert", {title: `Insert ${what}?`, confirmLabel: "Insert",
+      message: `This will create ${what}${host ? ` in ${host}` : ""}.` + (spec.undo ? " You can undo it afterwards." : " No undo copy is kept.")});
   };
 
   const onClickRun = async () => {

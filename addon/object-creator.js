@@ -49,6 +49,7 @@ import {AiBuilder} from "./builder/ai-builder-ui.js";
 import {AiFlows} from "./builder/ai-flows-ui.js";
 import {ffSetSession} from "./inspector/shared/session-state.js";
 import {soqlFromText} from "./inspector/shared/ai.js";
+import {okInProduction, ProductionBar} from "./inspector/shared/production.js";
 
 let h = React.createElement;
 
@@ -849,7 +850,6 @@ class App extends React.Component {
       });
       return;
     }
-
     // "Choose profiles" with none ticked must not quietly mean everyone.
     if (this.state.visibilityMode === "selected" && !(this.state.selectedProfiles || []).length) {
       this.setState({error: "Pick at least one profile, or choose All profiles."});
@@ -858,6 +858,10 @@ class App extends React.Component {
 
     const objectName = currentProposal.object.name;
     const resume = !!opts.resume && deployedObjectName === objectName;
+    const adding = resume || currentProposal.existing;
+    if (!await okInProduction("object-deploy", {title: `Deploy ${currentProposal.object.label || objectName} to production?`, confirmLabel: "Deploy",
+      message: [adding ? "" : `The new object ${objectName} is created`, `${fieldsToDeploy.length} field(s) are added`, existingEdits.length ? `${existingEdits.length} field(s) are changed` : ""]
+        .filter(Boolean).join(", ") + `${adding ? ` on ${objectName}` : ""}.`})) return;
 
     this._deployAborted = false;
     this._abortController = new AbortController();
@@ -2703,6 +2707,7 @@ class App extends React.Component {
             )
           )
         ),
+        h(ProductionBar),
         h(InspectorPanel),
         h(CommandPalette, {tabs: INSPECTOR_TABS, onGo: go => this.paletteGo(go)}),
         h("div", {className: "app-footer"},
@@ -2773,6 +2778,8 @@ class App extends React.Component {
           )
         )
       ),
+
+      h(ProductionBar),
 
       h("div", {className: "aib-tabs", role: "tablist", "aria-label": "Builder"},
         [["object", "🧱 Object Builder"], ["ai", "✨ AI Admin"], ["flows", "⚡ AI Flows"]].map(([id, label]) => h("button", {

@@ -22,7 +22,7 @@ const freePort = () => new Promise((resolve, reject) => {
 
 // → {open(tool, {params, storage, context}), base(), context()}. Fails a test
 // file when a page threw an error nobody handled.
-export function mockOrg() {
+export function mockOrg({setup = ""} = {}) {
   let server;
   let browser;
   let port;
@@ -35,7 +35,10 @@ export function mockOrg() {
     server = spawn(process.execPath, ["scripts/dev-server.js"], {cwd: root, env: {...process.env, PORT: String(port), MOCK_FAST: "1"}, stdio: "ignore"});
     browser = await chromium.launch({channel});
     for (let i = 0; i < 100; i++) {
-      if (await fetch(base() + "/smoke.html").then(r => r.ok, () => false)) return;
+      if (await fetch(base() + "/smoke.html").then(r => r.ok, () => false)) {
+        if (setup) await fetch(base() + setup); // a mock switch every test of the file needs
+        return;
+      }
       await new Promise(r => setTimeout(r, 100));
     }
     throw new Error("The mock org did not start");

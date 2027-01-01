@@ -5,6 +5,7 @@ import {fmtDateTime, fmtNum} from "../shared/format.js";
 import {confirmUndo, heldBack} from "../shared/import-undo.js";
 import {importRuns, importUndo, useUndoEntries} from "./import-state.js";
 import {withPin} from "../../ui/pin-dialog.js";
+import {useOrgKind} from "../shared/production.js";
 
 const PIN_TEXT = "The old values this import replaced are encrypted. Enter your Org Logins PIN to see what undoing it would change.";
 
@@ -81,7 +82,7 @@ export function UndoPlan({id, onClose}) {
   const held = plan ? plan.changedSince + plan.unsure : 0;
   const left = plan ? plan.total - (includeChanged ? 0 : held) : 0;
   const host = sfConn.instanceHostname || "";
-  const isProd = localStorage.getItem(host + "_isSandbox") === "false";
+  const isProd = useOrgKind() === "production";
 
   // Time may have passed since the check: look once more before writing.
   const start = async () => {

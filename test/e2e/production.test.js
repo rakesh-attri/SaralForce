@@ -1,0 +1,85 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {mockOrg, byId, loadCsv} from "./helpers.js";
+
+const org = mockOrg({setup: "/mock-org?production=1"});
+const bar = page => byId(page, "production-bar");
+const dialog = page => page.locator(".sf-confirm-dialog");
+
+test("the red bar is on every tool and the AI builders, and not in a sandbox", async () => {
+  const page = await org.open("soql");
+  await bar(page).getByText("127.0.0.1: changes here are live").waitFor();
+  await page.getByRole("tab", {name: "Logs"}).click();
+  assert.equal(await bar(page).count(), 1);
+  await page.getByRole("button", {name: "← AI Object Builder"}).click();
+  await page.locator(".aib-tabs").waitFor();
+  assert.equal(await bar(page).count(), 1);
+  await org.json("/mock-org?production=0");
+  await page.reload(); // remembered as production until Salesforce answers
+  await page.locator(".app-header").waitFor();
+  await bar(page).waitFor({state: "detached"});
+  await org.json("/mock-org?production=1");
+});
+
+test("an insert in production asks; Cancel sends nothing", async () => {
+  const page = await org.open("import");
+  await loadCsv(page, "Account", "Name\nAsked", {operation: "insert"});
+  await byId(page, "dm-import-run").click();
+  await dialog(page).getByText("127.0.0.1 is a production org.").waitFor();
+  await dialog(page).getByRole("button", {name: "Cancel"}).click();
+  await page.waitForTimeout(500);
+  assert.equal((await org.json("/services/mock-import")).records, 0);
+  await byId(page, "dm-import-run").click();
+  await dialog(page).getByRole("button", {name: "Insert"}).click();
+  await byId(page, "dm-import-result").waitFor();
+  assert.equal((await org.json("/services/mock-import")).records, 1);
+});
+
+test("Run Apex asks each time, until told not to ask again", async () => {
+  const page = await org.open("apex");
+  const code = page.getByPlaceholder(/Enter Apex Code/);
+  let runs = 0;
+  page.on("request", r => { if (/\/Soap\/s\/|executeAnonymous/.test(r.url())) runs++; });
+  await code.fill("System.debug(1);");
+  await code.press("Control+Enter");
+  await dialog(page).getByText("Run this Apex in production?").waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(runs, 0);
+  await code.press("Control+Enter");
+  await dialog(page).getByText("Don't ask again here").click();
+  await dialog(page).getByRole("button", {name: "Run", exact: true}).click();
+  await page.waitForTimeout(1500);
+  const once = runs;
+  assert.ok(once > 0);
+  await code.press("Control+Enter");
+  await page.waitForTimeout(1500);
+  assert.equal(await dialog(page).count(), 0);
+  assert.ok(runs > once);
+});
+
+test("API Explorer asks before a write, not before a read", async () => {
+  const page = await org.open("api");
+  const send = page.getByRole("button", {name: /^Send/}).first();
+  await send.click();
+  await page.waitForTimeout(800);
+  assert.equal(await dialog(page).count(), 0);
+  await page.getByText("Create Account", {exact: true}).click();
+  await page.waitForTimeout(300);
+  if (!await dialog(page).count()) await send.click();
+  await dialog(page).getByText("Send this request to production?").waitFor();
+});
+
+test("saving a record edit asks; Cancel keeps the edit and saves nothing", async () => {
+  const page = await org.open("records", {params: "&openRecObj=Account&openRecId=001dN0000000000000"});
+  let saves = 0;
+  page.on("request", r => { if (r.method() === "PATCH") saves++; });
+  await page.locator("button.rec-obj-showall").click();
+  await page.getByTitle("Edit Name", {exact: true}).click();
+  await page.locator(".insp-edit-input").first().fill("Changed by a test");
+  await page.getByRole("button", {name: /^Save/}).first().click();
+  await dialog(page).getByText("Save to production?").waitFor();
+  await dialog(page).getByRole("button", {name: "Cancel"}).click();
+  await page.waitForTimeout(300);
+  assert.equal(saves, 0);
+  assert.ok(await page.getByRole("button", {name: /^Save/}).first().isEnabled());
+});

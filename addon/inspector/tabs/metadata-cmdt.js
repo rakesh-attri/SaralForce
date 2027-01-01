@@ -7,6 +7,7 @@ import {cmdtRecordXml, toApiName, mergedRecord} from "../../core/cmdt.js";
 import {confirmDialog} from "../../ui/confirm.js";
 import {cmdtFields, cmdtRecords, soapCreate, soapUpsert, soapDelete} from "../shared/cmdt-data.js";
 import {toCsv, downloadText} from "../shared/csv.js";
+import {okInProduction} from "../shared/production.js";
 
 const h = React.createElement;
 
@@ -46,6 +47,8 @@ function NewRecordForm({typeName, fields, onDone, onCancel}) {
       setError("Enter a label and a valid record name (letters, digits, single underscores).");
       return;
     }
+    if (!await okInProduction("metadata-save", {title: `Create ${label.trim()} in production?`, confirmLabel: "Create",
+      message: "Apex and flows that read this custom metadata type see the new record straight away."})) return;
     setBusy(true);
     try {
       const types = Object.fromEntries(fields.map(f => [f.name, f.type]));
@@ -110,6 +113,8 @@ function RecordsGrid({typeName, data, pkg, onTogglePkg, recMember, fmt, onSaved}
   const isChanged = (r, field) => !!(edits[r.Id] && Object.prototype.hasOwnProperty.call(edits[r.Id], field));
 
   const save = async () => {
+    if (!await okInProduction("metadata-save", {title: "Save to production?", confirmLabel: "Save",
+      message: `${changed.length} custom metadata record${changed.length === 1 ? "" : "s"} will change. Apex and flows that read them use the new values straight away.`})) return;
     setBusy(true);
     setError(null);
     const failures = [];

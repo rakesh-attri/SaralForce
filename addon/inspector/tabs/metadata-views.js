@@ -14,6 +14,7 @@ import {apexHighlight} from "../shared/highlight.js";
 import {validationRuleFromText} from "../shared/ai.js";
 import {FFBadge} from "../shared/ui.js";
 import {fileIcon, fileLabel, treeFileLabel} from "./metadata-new.js";
+import {okInProduction} from "../shared/production.js";
 
 const h = React.createElement;
 const tooling = {tooling: true};
@@ -368,6 +369,8 @@ function RuleView({row, onSource, onChanged}) {
     return f ? f.label : null;
   };
   const save = async (next, note) => {
+    if (!await okInProduction("metadata-save", {title: "Change this validation rule in production?", confirmLabel: "Save",
+      message: `${next.active ? "It will be active" : "It will be inactive"} for everyone as soon as it is saved.`})) return;
     setBusy(true);
     setErr(null);
     setMsg(null);
