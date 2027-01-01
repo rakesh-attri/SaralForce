@@ -31,7 +31,7 @@ const FF_IMPORT_OPS = [
   {id: "delete", label: "Delete", destructive: true, recoverable: true},
   {id: "hardDelete", label: "Hard Delete", destructive: true, recoverable: false}
 ];
-const opLabel = id => (id === "undo" ? "Undo import" : (FF_IMPORT_OPS.find(o => o.id === id) || {}).label || id);
+const opLabel = id => (id === "undo" ? "Undo import" : id === "undelete" ? "Restore" : (FF_IMPORT_OPS.find(o => o.id === id) || {}).label || id);
 
 const RESULT_FILES = [
   {key: "success", name: "successful-records.csv", label: "successful records"},
@@ -527,7 +527,7 @@ function ImportTab() {
         title: `${opDef.label} ${what}?`,
         message: `This will ${opDef.id === "hardDelete" ? "permanently delete" : "delete"} ${what}${where}. ` +
           (opDef.recoverable
-            ? "Deleted records go to the Recycle Bin and can be restored within 15 days (subject to org setup)."
+            ? "Deleted records go to the Recycle Bin and can be restored within 15 days (subject to org setup)." + (spec.undo ? " You can undo it here for 7 days." : "")
             : "Hard Delete bypasses the Recycle Bin: the records cannot be recovered.") +
           ` Sent through the ${apiMode === "bulk" ? "Bulk 2.0" : "Data"} API, with no automatic retries.`,
         confirmLabel: opDef.label, danger: true
@@ -629,7 +629,7 @@ function ImportTab() {
   const runProgressText = !running ? "" : run.phase === "copying"
     ? `Keeping an undo copy…${run.copied ? ` ${fmtNum(run.copied.done)}/${fmtNum(run.copied.total)}` : ""}`
     : run.mode === "data"
-    ? `${run.undoOf ? "Undoing" : "Importing"}… ${fmtNum(run.progress.done)}/${fmtNum(run.progress.total)}`
+    ? `${run.undoOf ? "Undoing" : run.operation === "undelete" ? "Restoring" : "Importing"}… ${fmtNum(run.progress.done)}/${fmtNum(run.progress.total)}`
     : {creating: "Creating the Bulk job…", uploading: "Uploading to Salesforce…", results: "Getting the results…"}[run.phase] ||
       `Bulk job running…${run.job && run.job.processed ? ` ${fmtNum(run.job.processed)}/${fmtNum(run.sent)}` : ""}`;
   // Bulk files hold a header line even when no row is in them.
@@ -796,12 +796,13 @@ function ImportTab() {
               ? "Not used by Bulk API 2.0: a Bulk job always saves the rows that succeed."
               : "All-or-nothing per call (up to 200 rows), not for the whole file: " +
                 "calls completed before a failure stay saved."),
-          !opDef.destructive && h("label", {className: "sq3-check",
-            title: "Copies the old values of the records this import changes, and notes the Ids of those it creates, " +
+          operation !== "hardDelete" && h("label", {className: "sq3-check",
+            title: operation === "delete" ? "Notes the Ids of the deleted records, so you can bring them back from the Recycle Bin for 7 days."
+              : "Copies the old values of the records this import changes, and notes the Ids of those it creates, " +
               "so you can undo it for 7 days. The copy stays in this browser, encrypted with your Org Logins PIN. Without a PIN it lasts until the browser closes."},
             h("input", {type: "checkbox", checked: keepUndo, onChange: e => setKeepUndo(e.target.checked)}),
             h("span", null, "Keep an undo copy")),
-          !opDef.destructive && keepUndo && records.length > 0 && undoUnavailable(operation, records.length) &&
+          operation !== "hardDelete" && keepUndo && records.length > 0 && undoUnavailable(operation, records.length) &&
             h("span", {className: "insp-meta"}, undoUnavailable(operation, records.length))
         )
       ),

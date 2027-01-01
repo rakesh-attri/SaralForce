@@ -354,7 +354,7 @@ function ffBuildCollectionsChunk(rows, operation, externalId, related) {
       if (!externalId) { fail("External ID field not selected"); continue; }
       if (!row.extVal) { fail(`Missing value for External ID ${externalId}`); continue; }
       send.push({row, record: Object.assign(expandRelated(row.body, related), {[externalId]: row.extVal})});
-    } else if (operation === "delete") {
+    } else if (operation === "delete" || operation === "undelete") {
       if (!row.idVal) { fail("Missing Id"); continue; }
       send.push({row, record: row.idVal});
     } else {

@@ -438,6 +438,17 @@ function api(req, res, url) {
     if (limit) records = records.slice(0, Number(limit[1]));
     return json(res, 200, soqlPage(q, records, Number(cursor[1]), from ? from[1] : "SObject"));
   }
+  // Query plan: Id, Name and CreatedDate have an index here.
+  if (/\/query\/?$/.test(p) && url.searchParams.get("explain")) {
+    const q = url.searchParams.get("explain");
+    const sobjectType = (/\bfrom\s+(\w+)/i.exec(q) || [])[1] || "Account";
+    const where = (/\bwhere\b([\s\S]*)/i.exec(q) || [])[1] || "";
+    const field = (/\b(Id|Name|CreatedDate)\b/.exec(where) || [])[1];
+    const other = (/\b(\w+)\s*(?:=|!=|LIKE|IN\b|<|>)/i.exec(where) || [])[1];
+    const note = f => ({description: "Not considering filter for optimization because unindexed", fields: [f], tableEnumOrId: sobjectType});
+    const scan = {cardinality: 41200, fields: [], leadingOperationType: "TableScan", notes: other && other !== field ? [note(other)] : [], relativeCost: field ? 2.63 : 1.34, sobjectCardinality: 412000, sobjectType};
+    return json(res, 200, {sourceQuery: q, plans: field ? [{...scan, cardinality: 120, fields: [field], leadingOperationType: "Index", notes: [], relativeCost: 0.02}, scan] : [scan]});
+  }
   // A misspelt field fails like Salesforce does (the SOQL ✨ fix demo).
   if (/\/(query|queryAll)\/?$/.test(p) && /\bNme\b/.test(url.searchParams.get("q") || "")) {
     return json(res, 400, [{errorCode: "INVALID_FIELD", message: "\nSELECT Id, Nme FROM Account LIMIT 50\n           ^\nERROR at Row:1:Column:12\nNo such column 'Nme' on entity 'Account'. If you are attempting to use a custom field, be sure to append the '__c' after the custom field name."}]);

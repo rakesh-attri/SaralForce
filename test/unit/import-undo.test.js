@@ -25,7 +25,7 @@ function fakeOrg(records = {}) {
   let seq = 900;
   const db = new Map(Object.entries(records).map(([id, r]) => [id, {Id: id, SystemModstamp: ++clock, ...r}]));
   const org = {
-    db, writes: [],
+    db, writes: [], bin: new Map(),
     edit: (id, v) => Object.assign(db.get(id), v, {SystemModstamp: ++clock}),
     retrieve: async (object, ids, fields) => ids.map(id => (db.has(id) ? Object.fromEntries(fields.map(f => [f, db.get(id)[f] ?? null])) : null)),
     query: async soql => {
@@ -36,6 +36,12 @@ function fakeOrg(records = {}) {
     collections: async (op, recs, {externalIdField} = {}) => {
       org.writes.push([op, recs.length]);
       return recs.map(r => {
+        if (op === "undelete") {
+          if (!org.bin.has(r)) return {id: r, success: false, errors: [{statusCode: "UNDELETE_FAILED", message: "entity is not in the recycle bin"}]};
+          db.set(r, org.bin.get(r)); org.bin.delete(r);
+          return {id: r, success: true, errors: []};
+        }
+        if (op === "delete" && db.has(r)) org.bin.set(r, db.get(r));
         if (op === "delete") return db.delete(r) ? {id: r, success: true, errors: []} : {id: r, success: false, errors: [{statusCode: "ENTITY_IS_DELETED", message: "gone"}]};
         const found = op === "update" ? db.get(r.Id) : op === "upsert" ? [...db.values()].find(x => x[externalIdField] === r[externalIdField]) : null;
         if (found) { org.edit(found.Id, r); return {id: found.Id, success: true, created: false, errors: []}; }
@@ -51,7 +57,8 @@ function fakeOrg(records = {}) {
 const settle = async () => { for (let i = 0; i < 60; i++) await new Promise(r => setImmediate(r)); };
 
 function setup(org, {store = memoryStore(), orgId = "00D1", bulk = {}} = {}) {
-  const undo = createImportUndo({retrieve: org.retrieve, query: org.query, store, org: () => ({id: orgId, host: "acme"})});
+  const deleted = async (object, ids) => new Map(ids.filter(id => org.db.has(id) || org.bin.has(id)).map(id => [id.slice(0, 15), org.bin.has(id)]));
+  const undo = createImportUndo({retrieve: org.retrieve, query: org.query, deleted, store, org: () => ({id: orgId, host: "acme"})});
   const jobs = [];
   const runs = createImportRuns({
     collections: org.collections, bulk, undo, journal: {save() {}, remove() {}, adopt: async () => null},
@@ -210,7 +217,7 @@ test("what is copied: fields the import can change; a related external Id means 
   const s = undoSpec({targets: ["Id", "Name", "Total__c", "Ext__c", "Account.Ref__c"], fields, externalId: "Ext__c", operation: "upsert"});
   assert.deepEqual(s, {fields: ["Name", "AccountId"], stamp: "SystemModstamp", externalType: "double"});
   assert.equal(undoUnavailable("update", 10), "");
-  assert.match(undoUnavailable("delete", 1), /Recycle Bin/);
+  assert.match(undoUnavailable("hardDelete", 1), /Recycle Bin/);
   assert.match(undoUnavailable("upsert", 10001), /no undo copy/);
 });
 
@@ -221,4 +228,30 @@ test("upsert queries are quoted, deduplicated and kept short", () => {
   const many = upsertQueries("Account", [], "Ext__c", "string", Array.from({length: 450}, (_, i) => "K" + i));
   assert.equal(many.length, 3);
   assert.ok(upsertQueries("Account", [], "Ext__c", "string", Array.from({length: 50}, (_, i) => "é".repeat(100) + i)).every(q => encodeURIComponent(q).length < 8000));
+});
+
+test("undoing a delete brings back only what it deleted and is still in the Recycle Bin", async () => {
+  const [C, D] = [id18(3), id18(4)];
+  const org = fakeOrg({[A]: {Name: "A"}, [B]: {Name: "B"}, [C]: {Name: "C"}});
+  const t = setup(org);
+  // D was not there: Salesforce says so, and it is not ours to bring back.
+  await t.go(importSpec("delete", [A, B, C, D].map(Id => ({Id})), {fields: []}));
+  assert.equal(org.db.size, 0);
+  const [entry] = t.undo.get();
+  assert.deepEqual(entry.counts, {restore: 0, remove: 0, undelete: 3});
+  org.bin.delete(C); // emptied from the Recycle Bin
+  const plan = await t.undo.plan(entry.id);
+  assert.deepEqual([plan.undelete.map(r => r.id), plan.gone, plan.total], [[A, B], 1, 2]);
+  const run = await t.go(undoRun(entry, plan));
+  assert.deepEqual([...org.db.keys()], [A, B]);
+  assert.match(ffRunSummary(run).text, /^Undone 2\/2/);
+  assert.equal(t.undo.get().length, 0);
+});
+
+test("a hard delete has no undo; a delete without Ids saved keeps nothing", async () => {
+  assert.match(undoUnavailable("hardDelete", 1), /can't be undone/);
+  assert.equal(undoUnavailable("delete", 1), "");
+  const t = setup(fakeOrg());
+  await t.go(importSpec("delete", [{Id: A}], {fields: []}));
+  assert.equal(t.undo.get().length, 0);
 });
