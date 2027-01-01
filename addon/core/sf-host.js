@@ -23,3 +23,7 @@ export function sameOrgDomain(a, b) {
   const la = myDomainLabel(a);
   return !!la && la === myDomainLabel(b);
 }
+
+// Addresses that name one org (My Domain, Lightning, sites, old instances) in
+// a text. Salesforce's public sites (help, login, developer…) are not.
+export const ORG_HOST = /(?<![\w.-])(?:[\w-]{1,63}\.){1,5}(?:my\.salesforce(?:-sites|-setup|-scrt)?\.com|lightning\.force\.com|my\.site\.com|vf\.force\.com|visual\.force\.com|file\.force\.com|salesforce\.mil|sfcrmproducts\.cn)(?![\w-])|(?<![\w.-])(?:na|eu|ap|um|cs|gs)\d{1,3}\.salesforce\.com(?![\w-])|(?<![\w.-])[\w-]{1,63}\.(?:secure\.)?force\.com(?![\w-])/gi;

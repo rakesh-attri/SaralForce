@@ -1,6 +1,7 @@
 // Flow Scanner: known problems in a flow's metadata (Tooling API
 // Flow.Metadata), found by rules, not by AI. Pure, unit-tested.
-import {isCheckedId} from "./sf-id.js";
+import {looksLikeId} from "./sf-id.js";
+import {ORG_HOST} from "./sf-host.js";
 
 // severity: high (breaks or damages data under load), medium (fails badly, or
 // works only in this org), low (worth tidying).
@@ -64,6 +65,18 @@ function nextOf(e) {
     ...asList(e.rules).map(r => r.connector), ...asList(e.waitEvents).map(w => w.connector)].map(targetOf).filter(Boolean);
 }
 
+// Every connector anywhere in an element of an unknown kind.
+function targetsIn(value, out = []) {
+  if (Array.isArray(value)) value.forEach(v => targetsIn(v, out));
+  else if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value)) {
+      if (k === "targetReference" && typeof v === "string" && v) out.push(v);
+      else targetsIn(v, out);
+    }
+  }
+  return out;
+}
+
 function reach(starts, next, stopAt) {
   const seen = new Set();
   const queue = starts.filter(Boolean);
@@ -86,15 +99,9 @@ function insideLoop(loop, next) {
   }));
 }
 
-const PREFIX = /^(00[1-9A-Za-z]|0[1-9A-Za-z][0-9A-Za-z]|[1-9][0-9][0-9]|a[0-9A-Za-z]{2}|e[0-9A-Za-z]{2})/;
-// A 15-character Id has no checksum, so ask for the shape of a real one:
-// a known kind of prefix and a run of zeros in the middle of the number.
-const plainId = w => /^[a-zA-Z0-9]{15}$/.test(w) && PREFIX.test(w) && /0{2,}/.test(w.slice(5, 12)) && /[a-zA-Z]/.test(w);
-
 export function idsIn(text) {
-  return [...new Set((String(text).match(/(?<![\w.])[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?(?![\w.])/g) || []).filter(w => (w.length === 18 ? isCheckedId(w) : plainId(w))))];
+  return [...new Set((String(text).match(/(?<![\w.])[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?(?![\w.])/g) || []).filter(looksLikeId))];
 }
-const ORG_URL = /https?:\/\/[\w.-]+\.(?:my\.salesforce\.com|lightning\.force\.com|my\.site\.com|salesforce\.com|force\.com)/i;
 
 // Every text a flow author typed, with the element it belongs to. Names and
 // references are not typed values.
@@ -129,6 +136,16 @@ export function scanFlow(meta, {latestApi = ""} = {}) {
     byName.set(e.name, e);
     next.set(e.name, nextOf(e));
   }
+  // Kinds of element newer than this list: only where they lead is known, so
+  // what comes after them still counts as reached.
+  for (const [k, v] of Object.entries(m)) {
+    if (ELEMENTS.includes(k) || k === "start") continue;
+    for (const e of asList(v)) {
+      if (!e || typeof e !== "object" || !e.name || byName.has(e.name)) continue;
+      const to = targetsIn(e);
+      if (to.length) next.set(e.name, to);
+    }
+  }
   const start = m.start || {};
   const starts = [targetOf(start.connector), m.startElementReference, ...asList(start.scheduledPaths).map(p => targetOf(p.connector))].filter(Boolean);
   const live = reach(starts, next);
@@ -149,7 +166,7 @@ export function scanFlow(meta, {latestApi = ""} = {}) {
 
   const beforeSave = start.triggerType === "RecordBeforeSave";
   // What runs only after something already failed needs no fault path itself.
-  const normal = new Map([...next].map(([n, list]) => [n, list.filter(x => x !== targetOf(byName.get(n).faultConnector))]));
+  const normal = new Map([...next].map(([n, list]) => [n, list.filter(x => x !== targetOf((byName.get(n) || {}).faultConnector))]));
   const normalPath = reach(starts, normal);
   for (const [name, e] of byName) {
     const t = type.get(name);
@@ -171,7 +188,7 @@ export function scanFlow(meta, {latestApi = ""} = {}) {
     const texts = typedTexts(e);
     const ids = [...new Set(texts.flatMap(idsIn))];
     if (ids.length) add("hardcoded-id", e, ids.slice(0, 3).join(", ") + (ids.length > 3 ? ` and ${ids.length - 3} more` : ""));
-    const url = texts.map(t => (ORG_URL.exec(t) || [])[0]).find(Boolean);
+    const url = texts.flatMap(t => t.match(ORG_HOST) || [])[0];
     if (url) add("hardcoded-url", e, url);
   }
 

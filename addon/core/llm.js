@@ -6,6 +6,7 @@ import {getSavedConfig, hasValidConfig, getLLMProvider} from "../llm/llm-service
 import {parseJSONFromText} from "./object-builder-rules.js";
 import {recordAiCall, estimateTokens} from "./ai-usage.js";
 import {getSetting} from "./storage.js";
+import {createMask, MASK_NOTE} from "./ai-mask.js";
 
 // Token savers, set in Settings → AI usage:
 //   lean   shorter context (log excerpts halved) and shorter answers
@@ -14,6 +15,10 @@ import {getSetting} from "./storage.js";
 export const AI_LEAN_KEY = "sfoc_ai_lean";
 export const AI_REUSE_KEY = "sfoc_ai_reuse";
 export const AI_LIMIT_KEY = "sfoc_ai_big_limit";
+// Hide personal data (emails, phone numbers, record Ids…) in requests: on
+// unless switched off, and always for the public Free (test) services.
+export const AI_MASK_KEY = "sfoc_ai_mask";
+export const aiMasks = provider => provider === "free_test" || getSetting(AI_MASK_KEY, true) !== false;
 export const DEFAULT_BIG_LIMIT = 20000;
 export const aiLean = () => getSetting(AI_LEAN_KEY, false) === true;
 const aiReuse = () => getSetting(AI_REUSE_KEY, true) !== false;
@@ -48,18 +53,32 @@ function abortError() {
 // pass system + user. onChunk(fullTextSoFar) streams when the provider can.
 // feature names the call in the AI usage log (tokens, time, input, output).
 // fresh: skip the reused answer and always ask the AI again.
-export async function askAi({system, user, messages, onChunk, signal, provider: providerOverride, feature, fresh = false} = {}) {
+// data: the answer is used by the app (JSON, code), not read by a person; see
+// unmask in ai-mask.js.
+export async function askAi({system, user, messages, onChunk, signal, provider: providerOverride, feature, fresh = false, data = false} = {}) {
   const config = getSavedConfig();
   if (!config || !hasValidConfig()) throw new Error(NO_LLM_CONFIG);
-  const list = messages ? messages.slice() : [];
+  let list = messages ? messages.map(m => ({...m})) : [];
   if (!messages) {
     if (system) list.push({role: "system", content: system});
     list.push({role: "user", content: String(user || "")});
   }
-  if (aiLean() && !providerOverride) {
+  const instruct = note => {
     const sys = list.find(m => m.role === "system");
-    if (sys) sys.content = String(sys.content || "") + LEAN_NOTE;
-    else list.unshift({role: "system", content: LEAN_NOTE.trim()});
+    if (sys) sys.content = String(sys.content || "") + note;
+    else list.unshift({role: "system", content: note.trim()});
+  };
+  if (aiLean() && !providerOverride) instruct(LEAN_NOTE);
+  // From here on `list` is what leaves this computer, and what the usage log
+  // shows; answers are kept as they came and made readable per request.
+  let readable = t => t;
+  let readablePart = t => t;
+  if (aiMasks(config.provider)) {
+    const mask = createMask();
+    list = mask.messages(list);
+    if (mask.count) instruct(MASK_NOTE);
+    readable = t => mask.unmask(t, {secrets: data});
+    readablePart = mask.unmaskPartial;
   }
   if (signal && signal.aborted) throw abortError();
   const provider = providerOverride || getLLMProvider(config.provider);
@@ -67,8 +86,8 @@ export async function askAi({system, user, messages, onChunk, signal, provider: 
   const saved = key && aiReuse() && !fresh ? answers.get(key) : null;
   if (saved && Date.now() - saved.at < REUSE_MS) {
     recordAiCall({feature, provider: saved.provider, model: config.model, messages: list, reply: saved.text, ms: 0, reused: true});
-    if (onChunk) onChunk(saved.text);
-    return saved.text;
+    if (onChunk) onChunk(readable(saved.text));
+    return readable(saved.text);
   }
   const limit = aiBigLimit();
   if (bigGuard && limit > 0 && !providerOverride) {
@@ -83,7 +102,7 @@ export async function askAi({system, user, messages, onChunk, signal, provider: 
     ms: Date.now() - started, ...extra
   });
   const call = provider.sendMessage(list, config.apiKey, config.model,
-    onChunk ? (t) => { streamed = t; onChunk(t); } : null, config.baseUrl,
+    onChunk ? (t) => { streamed = t; onChunk(readablePart(t)); } : null, config.baseUrl,
     {signal, onUsage: (u) => { if (u) usage = u; }});
   let raw;
   try {
@@ -106,14 +125,14 @@ export async function askAi({system, user, messages, onChunk, signal, provider: 
     answers.set(key, {text, at: Date.now(), provider: provider.name || config.provider});
     if (answers.size > 60) answers.delete(answers.keys().next().value);
   }
-  return text;
+  return readable(text);
 }
 
 // Like askAi but returns a parsed JSON object. When the reply is not valid
 // JSON (or validate(obj) returns an error string), asks once more with the
 // problem spelled out before giving up.
 export async function askAiJson({system, user, validate, signal, provider, feature, fresh = false} = {}) {
-  const first = await askAi({system, user, signal, provider, feature, fresh});
+  const first = await askAi({system, user, signal, provider, feature, fresh, data: true});
   let parsed = parseJSONFromText(first);
   let problem = parsed ? (validate ? validate(parsed) : null) : "The reply was not valid JSON.";
   if (!problem) return parsed;
@@ -127,6 +146,7 @@ export async function askAiJson({system, user, validate, signal, provider, featu
     ],
     signal,
     provider,
+    data: true,
     feature: `${feature || "AI request"} · retry`
   });
   parsed = parseJSONFromText(retry);
