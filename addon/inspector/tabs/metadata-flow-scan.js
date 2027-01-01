@@ -1,8 +1,9 @@
 // Flow Scanner in the Metadata tab: the Check view of one flow, and a scan of
 // every flow. The rules are in core/flow-scan.js.
 import {apiVersion} from "../../inspector.js";
-import {countIssues, issuesText, scanFlow} from "../../core/flow-scan.js";
+import {countIssues, issuesText, scanFlow, splitManaged} from "../../core/flow-scan.js";
 import {downloadText, toCsv} from "../shared/csv.js";
+import {queryAll} from "../shared/query.js";
 import {suggestFlowFixes} from "../shared/ai.js";
 import {FFBadge} from "../shared/ui.js";
 
@@ -82,7 +83,15 @@ export function FlowScanAll({kind, rows, onOpen}) {
   const [activeOnly, setActiveOnly] = React.useState(true);
   const [rule, setRule] = React.useState("");
   const [open, setOpen] = React.useState(null);
-  const own = rows.filter(r => !r.NamespacePrefix);
+  const [orgNamespace, setOrgNamespace] = React.useState("");
+  const hasNamespaced = rows.some(r => r.NamespacePrefix);
+  React.useEffect(() => {
+    if (!hasNamespaced) return undefined;
+    let stale = false;
+    queryAll("SELECT NamespacePrefix FROM Organization").then(r => { if (!stale && r[0]) setOrgNamespace(r[0].NamespacePrefix || ""); }).catch(() => {});
+    return () => { stale = true; };
+  }, [hasNamespaced]);
+  const {own, managed} = splitManaged(rows, orgNamespace);
   const target = own.filter(r => !activeOnly || r.ActiveVersionId);
   const running = s && s.status === "running";
 
@@ -112,6 +121,7 @@ export function FlowScanAll({kind, rows, onOpen}) {
         h("input", {type: "checkbox", checked: activeOnly, disabled: running, onChange: e => setActiveOnly(e.target.checked)}),
         h("span", null, "Active flows only")),
       all.length > 0 && !running && h("button", {className: "btn btn-secondary btn-sm", onClick: exportCsv}, "Download CSV")),
+    managed > 0 && h("div", {className: "insp-meta"}, `${managed} flow${managed === 1 ? "" : "s"} from installed packages ${managed === 1 ? "is" : "are"} not scanned: only their publisher can change them.`),
     !s && h("div", {className: "insp-meta"}, "Or pick a flow on the left to see what starts it and each step it runs, in order. Its Check view shows its own problems."),
     s && s.status !== "running" && !s.rows.length && h("div", {className: "insp-warn", role: "status"}, s.status === "stopped" ? "Stopped before any flow was checked." : "No flow could be checked."),
     s && s.status !== "running" && s.rows.length > 0 && h("div", {className: all.length || s.failed.length || s.status === "stopped" ? "insp-meta" : "insp-ok", role: "status"},

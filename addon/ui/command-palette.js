@@ -2,7 +2,7 @@
 // record or Setup page. What fits is decided in core/palette.js; `onGo(go)`
 // does the jump.
 import {sf} from "../inspector.js";
-import {recordSearch, searchPalette, searchResultEntries, toolEntries} from "../core/palette.js";
+import {findRecords, recordSearch, searchPalette, toolEntries} from "../core/palette.js";
 import {isSfId} from "../core/sf-id.js";
 import {ffGetObjects} from "../inspector/shared/describe.js";
 import {ffLoadJson, ffSaveJson} from "../inspector/shared/session-state.js";
@@ -56,13 +56,12 @@ function Palette({tabs, onGo, onClose}) {
   // Records by name, once typing pauses.
   const text = query.trim();
   React.useEffect(() => {
-    const sosl = isSfId(text) ? "" : recordSearch(text, objects.map(o => o.name), ffLoadJson("ff_recent_objects", []));
-    if (!sosl) { setFound({query: text, entries: [], busy: false}); return undefined; }
+    if (isSfId(text) || !recordSearch(text, objects.map(o => o.name))) { setFound({query: text, entries: [], busy: false}); return undefined; }
     const stop = new AbortController();
     setFound(f => ({...f, busy: true}));
     const timer = setTimeout(() => {
-      sf.search(sosl, {signal: stop.signal})
-        .then(res => { if (!stop.signal.aborted) setFound({query: text, entries: searchResultEntries(res), busy: false}); })
+      findRecords(sosl => sf.search(sosl, {signal: stop.signal}), text, objects, ffLoadJson("ff_recent_objects", []))
+        .then(list => { if (!stop.signal.aborted) setFound({query: text, entries: list, busy: false}); })
         // No search is not worth an error here: tools, objects and Setup still work.
         .catch(() => { if (!stop.signal.aborted) setFound({query: text, entries: [], busy: false}); });
     }, SEARCH_DELAY);

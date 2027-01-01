@@ -102,7 +102,7 @@ test("a record edited after the import is left alone unless asked for", async ()
   assert.equal(plan.changedSince, 1);
   const run = await t.go(undoRun(entry, plan));
   assert.deepEqual([org.db.get(A).Name, org.db.get(B).Name], ["Edited by a colleague", "Old B"]);
-  assert.match(ffRunSummary(run).details.join(" "), /1 record\(s\) changed after the import were left/);
+  assert.match(ffRunSummary(run).details.join(" "), /1 record\(s\) that changed after the import, or may have, were left/);
   assert.equal(t.undo.get().length, 1, "kept, so the rest can still be undone");
   const rest = await t.undo.plan(entry.id);
   assert.deepEqual([rest.already, rest.total, undoRun(entry, rest)], [1, 1, null]);
@@ -193,12 +193,13 @@ test("copies belong to one org, are limited to five and expire", async () => {
   await t.undo.load();
   assert.deepEqual(t.undo.get().map(e => e.id), ["1", "2", "3", "4", "5"]);
   assert.deepEqual([...store.entries.keys()], ["1", "2", "3", "4", "5", "7"], "another org's copy stays, the old one goes");
-  await assert.rejects(() => t.undo.plan("7"), /no longer kept/);
+  await assert.rejects(() => t.undo.plan("7"), /another org/);
+  await assert.rejects(() => t.undo.plan("8"), /no longer kept/);
 });
 
 test("without the second reading, the plan says nothing about later edits", () => {
   const before = new Map([["a", {Id: "a", Name: "Old"}]]);
-  const plan = planUndo({fields: ["Name"], stamp: "", before, after: null, created: [], stamps: null, now: new Map([["a", {Id: "a", Name: "X"}]])});
+  const plan = planUndo({fields: ["Name"], stamp: "", before, after: null, saved: new Set(["a"]), created: [], stamps: null, now: new Map([["a", {Id: "a", Name: "X"}]])});
   assert.deepEqual([plan.restore[0].values, plan.changedSince], [{Name: "Old"}, 0]);
 });
 

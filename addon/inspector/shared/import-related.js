@@ -62,6 +62,11 @@ export function relatedField({lookup, parent, field}, parentFields) {
   }};
 }
 
+// Columns that may still map themselves (a header such as Account.ERP_Id__c).
+// pending: set by loading a file, and over once they were mapped or the user
+// had their say. So a column the user cleared is never mapped again.
+export const selfMapping = (headers, fieldMap, pending) => (pending ? (headers || []).filter(c => isRelatedKey(c) && !(fieldMap || {})[c]) : []);
+
 // {key: related} of the related targets in use, for expandRelated.
 export function relatedTargets(targets, fields) {
   const out = {};

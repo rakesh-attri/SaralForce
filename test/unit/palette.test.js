@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {escapeSosl, recordSearch, scoreEntry, searchPalette, searchResultEntries, SETUP_ENTRIES, toolEntries} from "../../addon/core/palette.js";
+import {escapeSosl, findRecords, recordSearch, scoreEntry, searchPalette, searchResultEntries, SETUP_ENTRIES, toolEntries} from "../../addon/core/palette.js";
 
 const tabs = [{id: "records", label: "Records", icon: "🗂️"}, {id: "soql", label: "SOQL", icon: "🗄️"}, {id: "import", label: "Import", icon: "📥"},
   {id: "coverage", label: "Code Coverage", icon: "</>"}, {id: "metadata", label: "Metadata", icon: "🧩"}, {id: "release", label: "SandShift", icon: "🚀"}];
@@ -27,12 +27,12 @@ test("the best object comes with more ways in, and its name goes into the query 
   assert.deepEqual(names, ["Account", "Query Account in SOQL", "Account in Object Manager", "Account Team Member"]);
   const query = list.find(e => e.id === "query:Account");
   assert.deepEqual(query.go, {tab: "soql", session: [["soql", "query", "SELECT Id FROM Account LIMIT 50"]]});
-  assert.deepEqual(list.find(e => e.id === "object:Account").go.session, [["records", "openRecord", {obj: "Account", id: null}]]);
+  assert.deepEqual(list.find(e => e.id === "object:Account").go.session, [["records", "detail", null], ["records", "openRecord", {obj: "Account", id: null}]]);
 });
 
 test("a pasted Id opens that record", () => {
   const list = find("001dN00000Acme1QAL");
-  assert.deepEqual(list.map(e => e.go), [{url: "/001dN00000Acme1QAL"}, {tab: "records", session: [["records", "openRecord", {obj: null, id: "001dN00000Acme1QAL"}]]}]);
+  assert.deepEqual(list.map(e => e.go), [{url: "/001dN00000Acme1QAL"}, {tab: "records", session: [["records", "detail", null], ["records", "openRecord", {obj: null, id: "001dN00000Acme1QAL", allFields: true}]]}]);
   assert.ok(find("customerservice").every(e => !e.transient), "15 letters are not an Id");
 });
 
@@ -62,7 +62,31 @@ test("record search escapes SOSL and only looks in objects the org has", () => {
 
 test("found records open in Salesforce, or with all their fields", () => {
   const [e] = searchResultEntries({searchRecords: [{attributes: {type: "Case"}, Id: "500000000000001AAA", CaseNumber: "0001", Subject: "Help"}]});
-  assert.deepEqual([e.label, e.go.url, e.inspect.session[0][2]], ["0001 · Help", "/500000000000001AAA", {obj: "Case", id: "500000000000001AAA"}]);
+  assert.deepEqual([e.label, e.go.url, e.inspect.session[1][2]], ["0001 · Help", "/500000000000001AAA", {obj: "Case", id: "500000000000001AAA", allFields: true}]);
   assert.deepEqual(searchResultEntries(null), []);
   assert.equal(find("help", {found: [e]}).at(-1), e);
+});
+
+test("every jump into Records closes the popup of the record looked at before", () => {
+  const found = searchResultEntries({searchRecords: [{attributes: {type: "Account"}, Id: "001dN00000Acme1QAL", Name: "Acme"}]});
+  const jumps = [...find("account"), ...find("001dN00000Acme1QAL"), ...found.map(e => ({go: e.inspect}))].map(e => e.go).filter(g => g.tab === "records" && g.session.length);
+  assert.ok(jumps.length >= 3);
+  for (const g of jumps) assert.deepEqual(g.session[0], ["records", "detail", null]);
+});
+
+test("one object Salesforce can't search doesn't hide the other records", async () => {
+  const org = [{name: "Account"}, {name: "Line__c", searchable: false}, {name: "Odd__c", searchable: true}];
+  const asked = [];
+  const search = async q => {
+    asked.push(q);
+    if (/__c/.test(q)) throw Object.assign(new Error("entity type Odd__c does not support search"), {name: "SalesforceRestError"});
+    return {searchRecords: [{attributes: {type: "Account"}, Id: "001dN00000Acme1QAL", Name: "Acme"}]};
+  };
+  const list = await findRecords(search, "acme", org, ["Line__c", "Odd__c"]);
+  assert.deepEqual(list.map(e => e.label), ["Acme"]);
+  assert.ok(asked[0].includes("Odd__c") && !asked[0].includes("Line__c"), "known unsearchable objects are left out");
+  assert.equal(asked.length, 2);
+  const down = async () => { asked.push("x"); throw new Error("offline"); };
+  await assert.rejects(() => findRecords(down, "acme", [{name: "Account"}]), /offline/);
+  assert.equal(asked.length, 3, "no second try when it would be the same search");
 });

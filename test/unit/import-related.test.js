@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {parseRelatedKey, resolveRelatedKey, relatedField, relatedTargets, expandRelated, matchFields} from "../../addon/inspector/shared/import-related.js";
+import {parseRelatedKey, resolveRelatedKey, relatedField, relatedTargets, expandRelated, matchFields, selfMapping} from "../../addon/inspector/shared/import-related.js";
 import {ffValidateImport, ffMappingProblems, ffPrepareRows, ffBuildCollectionsChunk, ffBuildBulkCsv} from "../../addon/inspector/shared/import-map.js";
 
 const fields = [
@@ -76,4 +76,11 @@ test("a numeric external Id is checked and normalised like any number", () => {
   const p = ffPrepareRows({...opts, ignoreBlanks: true, mode: "data"});
   assert.equal(p.rows[0].body[byNo.name], "1200");
   assert.equal(p.blocked.length, 1);
+});
+
+test("a related header maps itself once per file, never after the user cleared it", () => {
+  const headers = ["LastName", "Account.ERP_Id__c"];
+  assert.deepEqual(selfMapping(headers, {LastName: "LastName", "Account.ERP_Id__c": ""}, true), ["Account.ERP_Id__c"]);
+  assert.deepEqual(selfMapping(headers, {"Account.ERP_Id__c": "AccountId"}, true), [], "the user's own choice stays");
+  assert.deepEqual(selfMapping(headers, {"Account.ERP_Id__c": ""}, false), []);
 });

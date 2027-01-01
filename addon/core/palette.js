@@ -8,6 +8,10 @@
 //   {options: ""}                           SaralForce's Settings
 import {isSfId} from "./sf-id.js";
 
+// Opens an object or record in the Records tool. The popup of the record looked
+// at before is closed: it would cover the new one, and its fields are editable.
+const inRecords = target => ({tab: "records", session: [["records", "detail", null], ["records", "openRecord", target]]});
+
 const TOOL_WORDS = {
   records: "record inspector fields values view all data", soql: "query select workbench", apex: "anonymous execute code", export: "download csv excel bulk data loader",
   import: "csv load insert update upsert delete data loader undo", api: "rest request endpoint", logs: "debug log trace errors", users: "login as freeze reset password permission",
@@ -59,7 +63,7 @@ export const SETUP_ENTRIES = [
 
 export function objectEntry(o) {
   return {id: "object:" + o.name, group: "Objects", icon: "🗄️", label: o.label || o.name, sub: o.name, keywords: o.name,
-    go: {tab: "records", session: [["records", "openRecord", {obj: o.name, id: null}]]}};
+    go: inRecords({obj: o.name, id: null})};
 }
 // More ways into the object that fits best.
 export function objectActions(o) {
@@ -75,7 +79,7 @@ export function recordEntries(id, {obj = null, label = "", sub = ""} = {}) {
   return [
     {id: "record:" + id, group: "Records", icon: "📄", label: label || `Open record ${id}`, sub: sub || "Salesforce ↗", go: {url: "/" + id}, transient: true},
     {id: "inspect:" + id, group: "Records", icon: "🗂️", label: label ? `${label}: all fields` : `Show every field of ${id}`, sub: "Records",
-      go: {tab: "records", session: [["records", "openRecord", {obj, id}]]}, transient: true}
+      go: inRecords({obj, id, allFields: true}), transient: true}
   ];
 }
 
@@ -148,11 +152,27 @@ export function recordSearch(text, objectNames, extra = []) {
   return `FIND {${escapeSosl(t)}*} IN NAME FIELDS RETURNING ${list.map(n => `${n}(Id, ${(NAME_FIELDS[n] || ["Name"]).join(", ")} LIMIT 4)`).join(", ")}`;
 }
 
+// Runs the search. objects: [{name, searchable}]. Salesforce refuses the whole
+// search when one object can't be searched, so those are left out, and after an
+// error it is tried once more with the standard objects only.
+export async function findRecords(search, text, objects, recentObjects = []) {
+  const names = objects.filter(o => o.searchable !== false).map(o => o.name);
+  const full = recordSearch(text, names, recentObjects);
+  const plain = recordSearch(text, names);
+  if (!full) return [];
+  try {
+    return searchResultEntries(await search(full));
+  } catch (e) {
+    if (!plain || plain === full || (e && e.name === "AbortError")) throw e;
+    return searchResultEntries(await search(plain));
+  }
+}
+
 export function searchResultEntries(res) {
   return ((res && res.searchRecords) || []).flatMap(r => {
     const obj = r.attributes && r.attributes.type;
     const label = (NAME_FIELDS[obj] || ["Name"]).map(f => r[f]).filter(Boolean).join(" · ") || r.Id;
     return [{id: "record:" + r.Id, group: "Records", icon: "📄", label, sub: `${obj} ↗`, go: {url: "/" + r.Id}, transient: true,
-      inspect: {tab: "records", session: [["records", "openRecord", {obj, id: r.Id}]]}}];
+      inspect: inRecords({obj, id: r.Id, allFields: true})}];
   }).slice(0, LIMITS.Records);
 }

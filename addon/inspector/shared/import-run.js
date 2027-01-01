@@ -109,7 +109,8 @@ async function bulkOutcome(job, sent, results) {
 // closed; onFinish(run, files) once per run; onFiles(run, files) when result
 // files were fetched again; remember(run, files): the result to show after
 // closing and reopening the panel; undo {before(run, spec, {signal,
-// onProgress}), created(id, ids), forget(id)}: keeps an undo copy (spec.undo).
+// onProgress}), job(id, jobId), answered(run, successes), forget(id)}: keeps an
+// undo copy (spec.undo).
 export function createImportRuns({collections, bulk, journal, undo = null, onFinish = () => {}, onFiles = () => {}, remember = () => {}, settleMs = 2000}) {
   const state = {run: null, files: null};
   const subs = new Set();
@@ -160,7 +161,7 @@ export function createImportRuns({collections, bulk, journal, undo = null, onFin
       // these rows are the ones nobody knows about.
       onSending: send => patch({inFlight: {from: send[0].row.index + 2, to: send[send.length - 1].row.index + 2, count: send.length}}),
       onAnswer: ({done, lastRow, successes, failures}) => {
-        if (state.run.undo) undo.created(state.run.id, successes.filter(s => spec.operation === "insert" || s.created === true).map(s => s.id));
+        if (state.run.undo) undo.answered(state.run, successes);
         patch({
           lastRow,
           progress: {done, total: spec.rows.length}, inFlight: null,
@@ -220,6 +221,14 @@ export function createImportRuns({collections, bulk, journal, undo = null, onFin
       return;
     }
     patch({job: {id: job.id, state: job.state, createdDate: job.createdDate || new Date().toISOString()}, phase: "uploading"});
+    if (state.run.undo) {
+      try {
+        await undo.job(state.run.id, job.id);
+      } catch (e) {
+        nothingImported("error", `The undo copy could not be kept: ${e.message}. ${openJobText()}`);
+        return;
+      }
+    }
     try {
       await bulk.upload(job.id, ffBuildBulkCsv(spec.rows, spec.targets, {operation: spec.operation, lineEnding: spec.lineEnding}));
     } catch (e) {
@@ -418,7 +427,7 @@ export function ffRunSummary(run) {
     if (interrupted) details.push("The panel was closed during the undo, which stopped it.");
     if (r.stopReason === "user") details.push("Stopped by you.");
     if (r.unknown) details.push(`${num(r.unknown)} record(s) were sent, but the answer never arrived.`);
-    if (run.undoSkipped) details.push(`${num(run.undoSkipped)} record(s) changed after the import were left as they are.`);
+    if (run.undoSkipped) details.push(`${num(run.undoSkipped)} record(s) that changed after the import, or may have, were left as they are.`);
     if (r.failed || r.unknown || r.notSent) details.push("Undo the import again to finish: records already put back are skipped.");
   } else if (interrupted) {
     details.push(`The panel was closed during this Data API import${run.fileName ? ` of ${run.fileName}` : ""}, which stopped it.`);

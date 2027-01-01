@@ -56,6 +56,15 @@ const journal = {
   }
 };
 
+// Is this run still going, here or in another Salesforce tab? Each panel holds
+// its run's lock until the run has ended.
+async function runIsLive(id) {
+  const {run} = importRuns.get();
+  if (run && run.id === id) return importRuns.active();
+  if (!globalThis.navigator || !navigator.locks) return false;
+  return (await navigator.locks.query()).held.some(l => l.name === PREFIX + id);
+}
+
 // ── Undo copies ──
 // The org's Id is the first part of the session Id: a refreshed sandbox keeps
 // its address but is another org, and its copies must not be mixed up.
@@ -63,6 +72,15 @@ export const importUndo = createImportUndo({
   retrieve: (object, ids, fields) => sf.retrieve(object, ids, fields),
   query: soql => queryAll(soql),
   store: undoStore,
+  isLive: runIsLive,
+  // One tab at a time finishes a copy; the other one is told to wait.
+  exclusive: (id, f) => (globalThis.navigator && navigator.locks
+    ? navigator.locks.request("ff_import_undo:" + id, {ifAvailable: true}, lock => (lock ? f() : undefined)) : f()),
+  async bulkJob(id) {
+    const {state} = await ffBulkIngestStatus(id);
+    const ended = ["JobComplete", "Failed", "Aborted"].includes(state);
+    return {state, success: ended ? (await ffBulkIngestResults(id, "successfulResults")) || "" : null};
+  },
   org: () => ({id: String(sfConn.sessionId || "").split("!")[0].slice(0, 15), host: sfConn.instanceHostname || ""})
 });
 

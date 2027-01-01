@@ -5,7 +5,7 @@ import {confirmDialog} from "../../ui/confirm.js";
 import {downloadText, parseCsvEx, toCsvEx} from "../shared/csv.js";
 import {ffSuggestFieldMap, ffValidateImport, ffMappingProblems, ffPrepareRows, ffCollectionsChunkSize} from "../shared/import-map.js";
 import {ffRunSummary} from "../shared/import-run.js";
-import {isRelatedKey, relatedTargets} from "../shared/import-related.js";
+import {isRelatedKey, relatedTargets, selfMapping} from "../shared/import-related.js";
 import {undoSpec, undoUnavailable, UNDO_LIMITS} from "../shared/import-undo.js";
 import {loadRelated, lookupOf, MatchBy} from "./import-related-ui.js";
 import {UndoCard, UndoPlan, UndoThisButton} from "./import-undo-ui.js";
@@ -69,6 +69,7 @@ function ImportTab() {
   const [dupHeaders, setDupHeaders] = useFfSession("import", "dupHeaders", []);
   const [parseError, setParseError] = useFfSession("import", "parseError", null);
   const [fieldMap, setFieldMap] = useFfSession("import", "fieldMap", {});
+  const [selfMap, setSelfMap] = useFfSession("import", "selfMap", false); // see selfMapping
   const [pasteText, setPasteText] = React.useState("");
   const [dragOver, setDragOver] = React.useState(false);
 
@@ -197,14 +198,16 @@ function ImportTab() {
   };
   React.useEffect(() => {
     let stale = false;
-    const cols = headers.filter(c => isRelatedKey(c) && !fieldMap[c]);
+    const cols = selfMapping(headers, fieldMap, selfMap);
     if (!cols.length || !fields.length) return undefined;
     mapRelatedHeaders(cols, fields).then(hits => {
-      if (!stale && Object.keys(hits).length) setFieldMap(prev => ({...prev, ...Object.fromEntries(Object.entries(hits).filter(([c]) => !prev[c]))}));
+      if (stale || !Object.keys(hits).length) return;
+      setSelfMap(false);
+      setFieldMap(prev => ({...prev, ...Object.fromEntries(Object.entries(hits).filter(([c]) => !prev[c]))}));
     });
     return () => { stale = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [headers, meta]);
+  }, [headers, meta, selfMap]);
 
   // The fields of m plus the related ones this mapping uses.
   const withRelated = async (m) => [...m.fields, ...(await loadRelated(headers.map(c => fieldMap[c]).filter(Boolean), m.fields)).fields];
@@ -259,6 +262,7 @@ function ImportTab() {
       else if (hit) autoMap[col] = hit;
     }
     setFieldMap(autoMap);
+    if (!reparse) setSelfMap(true);
     // Guess object from filename: Account.csv → Account (if nothing set).
     if (name && !reparse) {
       const base = name.replace(/\.[^.]+$/, "");
@@ -318,6 +322,7 @@ function ImportTab() {
   };
 
   const setMapping = (col, val) => {
+    if (isRelatedKey(col)) setSelfMap(false);
     setFieldMap(prev => ({...prev, [col]: val}));
     setValidation(null);
   };
@@ -372,6 +377,7 @@ function ImportTab() {
     setObjectApi(t.objectApi || "");
     setOperation(t.operation || "insert");
     if (t.externalId !== undefined) setExternalId(t.externalId);
+    setSelfMap(false);
     setFieldMap(t.fieldMap || {});
     setValidation(null);
     setNote(`Loaded template "${t.label}".`);
@@ -582,6 +588,7 @@ function ImportTab() {
     setApiMode(s.apiMode || "data");
     setExternalId(s.externalId || "");
     if (s.batchSize) setBatchSize(s.batchSize);
+    setSelfMap(false);
     setFieldMap(s.fieldMap || {});
     if (s.csvDelimiter) setCsvDelimiter(s.csvDelimiter);
     if (s.ignoreBlanks !== undefined) setIgnoreBlanks(s.ignoreBlanks);
@@ -859,7 +866,7 @@ function ImportTab() {
               h("button", {className: "btn btn-secondary btn-sm", onClick: suggestMappings},
                 "Auto-suggest"),
               h("button", {className: "btn btn-secondary btn-sm",
-                onClick: () => { setFieldMap({}); setValidation(null); }},
+                onClick: () => { setSelfMap(false); setFieldMap({}); setValidation(null); }},
                 "Clear all"))),
           h("div", {className: "dm-map"},
             h("div", {className: "dm-map-head"},

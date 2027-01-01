@@ -183,6 +183,13 @@ export function scanFlow(meta, {latestApi = ""} = {}) {
   return issues.map((x, i) => ({x, i})).sort((a, b) => ORDER[a.x.severity] - ORDER[b.x.severity] || a.i - b.i).map(o => o.x);
 }
 
+// Flows of installed packages can't be changed here, so they are not scanned.
+// orgNamespace: a packaging org's own prefix, whose flows are the team's own.
+export function splitManaged(rows, orgNamespace = "") {
+  const own = rows.filter(r => !r.NamespacePrefix || r.NamespacePrefix === orgNamespace);
+  return {own, managed: rows.length - own.length};
+}
+
 export function countIssues(issues) {
   const c = {high: 0, medium: 0, low: 0};
   for (const i of issues) c[i.severity]++;

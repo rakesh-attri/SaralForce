@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {scanFlow, idsIn, countIssues, issuesText, FLOW_RULES} from "../../addon/core/flow-scan.js";
+import {scanFlow, idsIn, countIssues, issuesText, splitManaged, FLOW_RULES} from "../../addon/core/flow-scan.js";
 
 const to = n => ({targetReference: n});
 const rules = (meta, opts) => scanFlow(meta, opts).map(i => `${i.rule}:${i.element}`);
@@ -103,4 +103,11 @@ test("every rule says why it matters and how to fix it; findings come worst firs
   assert.deepEqual(issues.map(i => i.severity), ["high", "medium", "low"]);
   assert.deepEqual(countIssues(issues), {high: 1, medium: 1, low: 1});
   assert.match(issuesText(issues), /^1\. \[high\] Update or Delete without conditions — "Set all"/);
+});
+
+test("installed packages' flows are counted, the org's own namespace is scanned", () => {
+  const rows = [{Id: 1}, {Id: 2, NamespacePrefix: "ours"}, {Id: 3, NamespacePrefix: "pkg"}, {Id: 4, NamespacePrefix: "pkg"}];
+  const s = splitManaged(rows, "ours");
+  assert.deepEqual([s.own.map(r => r.Id), s.managed], [[1, 2], 2]);
+  assert.deepEqual([splitManaged(rows).own.length, splitManaged(rows).managed], [1, 3]);
 });

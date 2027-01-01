@@ -2,7 +2,7 @@
 // would do before it does it. The logic is in shared/import-undo.js.
 import {sfConn} from "../../inspector.js";
 import {fmtDateTime, fmtNum} from "../shared/format.js";
-import {undoRun} from "../shared/import-undo.js";
+import {confirmUndo, heldBack} from "../shared/import-undo.js";
 import {importRuns, importUndo, useUndoEntries} from "./import-state.js";
 
 const h = React.createElement;
@@ -10,11 +10,18 @@ const OPS = {insert: "Insert", update: "Update", upsert: "Upsert"};
 const titleOf = e => `${OPS[e.operation] || e.operation} ${e.object}`;
 const count = (n, one, many) => `${fmtNum(n)} ${n === 1 ? one : many}`;
 
-// Still being sent, or its records are still being read once more.
-const isOpen = (entry, run) => entry.state !== "ready" && !!run && run.id === entry.id;
+// Its import is still being sent from this panel. (One that runs in another
+// tab is refused by importUndo itself, which can tell.)
+const isOpen = (entry, run) => importRuns.active() && !!run && run.id === entry.id;
 
 export function UndoCard({run, openId, onOpen}) {
   const entries = useUndoEntries();
+  const [error, setError] = React.useState("");
+  const forget = async e => {
+    setError("");
+    if (openId === e.id) onOpen(null);
+    try { await importUndo.discard(e.id); } catch (err) { setError(err.message); }
+  };
   if (!entries.length) return null;
   return h("div", {className: "sq3-card", "data-testid": "dm-undo-card"},
     h("div", {className: "sq3-card-h"},
@@ -26,11 +33,12 @@ export function UndoCard({run, openId, onOpen}) {
         h("span", {className: "insp-meta"}, [e.fileName, fmtDateTime(e.startedAt)].filter(Boolean).join(" · ")),
         h("span", {className: "insp-meta"}, [
           e.counts.remove ? count(e.counts.remove, "record created", "records created") : "",
-          e.counts.restore ? `${count(e.counts.restore, "old copy", "old copies")} kept` : ""].filter(Boolean).join(" · ") || "Running…")),
+          e.counts.restore ? `${count(e.counts.restore, "old copy", "old copies")} kept` : ""].filter(Boolean).join(" · ") + (e.state === "ready" ? "" : " · not finished yet"))),
       h("div", {className: "dm-btn-row"},
-        h("button", {className: "btn btn-secondary btn-sm", disabled: importRuns.active() || isOpen(e, run) || openId === e.id, onClick: () => onOpen(e.id)}, "Undo…"),
+        h("button", {className: "btn btn-secondary btn-sm", disabled: importRuns.active() || isOpen(e, run) || openId === e.id, onClick: () => { setError(""); onOpen(e.id); }}, "Undo…"),
         h("button", {className: "btn btn-secondary btn-sm", disabled: isOpen(e, run), title: "Delete this undo copy from the browser",
-          onClick: () => { if (openId === e.id) onOpen(null); importUndo.forget(e.id); }}, "Forget"))))),
+          onClick: () => forget(e)}, "Forget"))))),
+    error && h("div", {className: "insp-warn", role: "alert"}, error),
     h("div", {className: "sq3-card-sub"}, "The last 5 imports, for 7 days. The old values are kept in this browser, not encrypted."));
 }
 
@@ -38,15 +46,19 @@ export function UndoCard({run, openId, onOpen}) {
 export function UndoThisButton({run, openId, onOpen}) {
   const entry = useUndoEntries().find(e => e.id === run.id);
   if (!entry || openId === entry.id) return null;
-  const waiting = isOpen(entry, run) && run.status !== "running";
-  return h("button", {className: "btn btn-secondary btn-sm", disabled: waiting || importRuns.active(), onClick: () => onOpen(entry.id)},
-    waiting ? "Preparing undo…" : "↩ Undo this import…");
+  const waiting = entry.state !== "ready";
+  return h("button", {className: "btn btn-secondary btn-sm", disabled: importRuns.active(), onClick: () => onOpen(entry.id)},
+    waiting ? "↩ Undo this import… (still reading its records)" : "↩ Undo this import…");
 }
 
 export function UndoPlan({id, onClose}) {
   const [state, setState] = React.useState({busy: "Checking what changed…"});
   const [includeChanged, setIncludeChanged] = React.useState(false);
   const boxRef = React.useRef(null);
+  // Set by Cancel and by leaving the tab: an undo being checked must not start.
+  const goneRef = React.useRef(false);
+  React.useEffect(() => { goneRef.current = false; return () => { goneRef.current = true; }; }, []);
+  const close = () => { goneRef.current = true; onClose(); };
 
   const load = React.useCallback(() => importUndo.plan(id, {
     onProgress: (done, total) => setState(s => (s.plan ? s : {busy: `Checking what changed… ${fmtNum(done)}/${fmtNum(total)}`}))
@@ -61,7 +73,8 @@ export function UndoPlan({id, onClose}) {
   }, [load]);
 
   const {plan} = state;
-  const left = plan ? plan.total - (includeChanged ? 0 : plan.changedSince) : 0;
+  const held = plan ? plan.changedSince + plan.unsure : 0;
+  const left = plan ? plan.total - (includeChanged ? 0 : held) : 0;
   const host = sfConn.instanceHostname || "";
   const isProd = localStorage.getItem(host + "_isSandbox") === "false";
 
@@ -69,21 +82,15 @@ export function UndoPlan({id, onClose}) {
   const start = async () => {
     setState({plan, busy: "Checking once more…"});
     try {
-      const fresh = await load();
-      if (fresh.total !== plan.total || fresh.changedSince !== plan.changedSince) {
-        setState({plan: fresh, note: "Some of these records changed while this was open. Check the numbers again."});
-        return;
-      }
-      const spec = undoRun(fresh.entry, fresh, {includeChanged});
-      if (!spec) { setState({plan: fresh}); return; }
-      if (importRuns.start(spec)) onClose();
-      else setState({plan: fresh, note: "Another import is still running. Wait for it to finish."});
+      const r = await confirmUndo({shown: plan, load, includeChanged, cancelled: () => goneRef.current, start: run => importRuns.start(run)});
+      if (r.started) close();
+      else if (!r.cancelled) setState({plan: r.plan, note: r.note});
     } catch (e) {
-      setState({plan, note: `Could not check the records: ${e.message}. Nothing was changed.`});
+      if (!goneRef.current) setState({plan, note: `Could not check the records: ${e.message}. Nothing was changed.`});
     }
   };
 
-  const chosen = list => list.filter(r => includeChanged || !r.changedSince).length;
+  const chosen = list => list.filter(r => includeChanged || !heldBack(r)).length;
   const removing = plan ? chosen(plan.remove) : 0;
   const restoring = plan ? chosen(plan.restore) : 0;
   const lines = plan && [
@@ -102,17 +109,19 @@ export function UndoPlan({id, onClose}) {
     plan && plan.entry.note && h("div", {className: "insp-warn"}, plan.entry.note),
     plan && plan.total > 0 && plan.uncertain && h("div", {className: "insp-warn"},
       "SaralForce could not read these records right after the import, so it can't tell whether someone changed them since. Later changes to the same fields would be lost."),
-    plan && plan.changedSince > 0 && h("div", {className: "insp-warn"},
-      h("div", null, `${count(plan.changedSince, "record was", "records were")} changed again after the import${includeChanged ? "" : " and will be left alone"}.`),
+    held > 0 && h("div", {className: "insp-warn"},
+      plan.changedSince > 0 && h("div", null, `${count(plan.changedSince, "record was", "records were")} changed again after the import${includeChanged ? "" : " and will be left alone"}.`),
+      plan.unsure > 0 && h("div", null, `${count(plan.unsure, "record", "records")} changed while the import ran, but Salesforce never confirmed that the import did it` +
+        `${includeChanged ? "" : ", so they will be left alone"}. It may have been someone else.`),
       h("label", {className: "sq3-check"},
         h("input", {type: "checkbox", checked: includeChanged, onChange: e => setIncludeChanged(e.target.checked)}),
-        h("span", null, "Undo these too. The later changes are lost."))),
+        h("span", null, "Undo these too. Changes made by others are lost."))),
     plan && plan.restore.length > 0 && h("details", {className: "acc-section"},
       h("summary", null, "Values that go back"),
       h("div", {className: "insp-table-wrap"}, h("table", {className: "insp-table"},
         h("thead", null, h("tr", null, h("th", null, "Record"), h("th", null, "Field"), h("th", null, "Old value"))),
         h("tbody", null, plan.restore.slice(0, 50).flatMap(r => Object.entries(r.values).map(([f, v]) => h("tr", {key: r.id + f},
-          h("td", null, r.id + (r.changedSince ? " (changed since)" : "")), h("td", null, f), h("td", null, v == null ? "(blank)" : String(v).slice(0, 80)))))))),
+          h("td", null, r.id + (r.changedSince ? " (changed since)" : r.unsure ? " (not confirmed)" : "")), h("td", null, f), h("td", null, v == null ? "(blank)" : String(v).slice(0, 80)))))))),
       plan.restore.length > 50 && h("div", {className: "insp-more"}, `Showing 50 of ${fmtNum(plan.restore.length)} records.`)),
     plan && plan.total > 0 && h("div", {className: "insp-meta"},
       "Your triggers, flows and validation rules run again. Emails already sent and records made by automation are not taken back."),
@@ -121,5 +130,5 @@ export function UndoPlan({id, onClose}) {
     h("div", {className: "dm-btn-row"},
       plan && plan.total > 0 && h("button", {className: "btn btn-danger btn-sm", disabled: !left || !!state.busy || importRuns.active(), onClick: start, "data-testid": "dm-undo-run"},
         `Undo ${count(left, "record", "records")}`),
-      h("button", {className: "btn btn-secondary btn-sm", onClick: onClose}, plan && !plan.total ? "Close" : "Cancel")));
+      h("button", {className: "btn btn-secondary btn-sm", onClick: close}, plan && !plan.total ? "Close" : "Cancel")));
 }
