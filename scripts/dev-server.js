@@ -22,6 +22,8 @@ import {analyticsRest, analyticsSoap, analyticsLlm, analyticsState, resetAnalyti
 import {addFlowDescribes, flowsRest, flowsLlm} from "./mock-flows.js";
 import {addCommunity} from "./mock-community.js";
 import {importRest} from "./mock-import.js";
+import {agentTables} from "./mock-agents.js";
+import {eventsRest, eventObjects, eventDescribe} from "./mock-events.js";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const addonDir = path.join(root, "addon");
@@ -183,8 +185,10 @@ addOrgGuideMock(tables);
 addOrgGuideApps(tables);
 addOrgGuidePeople(tables);
 addSandboxChecklistMock(tables);
+Object.assign(tables, agentTables(ME));
 addOrgGuideDescribes(describes, field);
 addFlowDescribes(describes, field);
+describes.Order_Event__e = eventDescribe(field);
 
 // Bundle files need ids so edits PATCH them in place.
 let lastMemberBody = "";
@@ -248,7 +252,7 @@ function soqlPage(q, records, offset, type) {
 
 function limitsBody() {
   const l = (Max, used) => ({Max, Remaining: Max - used});
-  return {DailyApiRequests: l(15000, 1840), DataStorageMB: l(5, 2), FileStorageMB: l(20, 7), DailyAsyncApexExecutions: l(250000, 1200), DailyBulkV2QueryJobs: l(10000, 4), SingleEmail: l(5000, 12)};
+  return {DailyApiRequests: l(15000, 1840), DataStorageMB: l(5, 2), FileStorageMB: l(20, 7), DailyAsyncApexExecutions: l(250000, 1200), DailyBulkV2QueryJobs: l(10000, 4), SingleEmail: l(5000, 12), DailyDeliveredPlatformEvents: l(25000, 310), HourlyPublishedPlatformEvents: l(250000, 42)};
 }
 
 function json(res, status, body) {
@@ -400,6 +404,7 @@ function api(req, res, url) {
     return res.end();
   }
   if (importRest(req, res, url, json)) return undefined;
+  if (eventsRest(req, res, url, json)) return undefined;
   if (/\/tooling\/runTestsAsynchronous\/?$/.test(p) && req.method === "POST") return json(res, 200, TEST_JOB);
   if (p.startsWith("/services/Soap/s/") && req.method === "POST") return mockExecuteAnonymous(req, res);
   // AI Builder: Reports & Dashboards REST, Folders REST (before the other mocks).
@@ -438,6 +443,17 @@ function api(req, res, url) {
     if (limit) records = records.slice(0, Number(limit[1]));
     return json(res, 200, soqlPage(q, records, Number(cursor[1]), from ? from[1] : "SObject"));
   }
+  // Query plan: Id, Name and CreatedDate have an index here.
+  if (/\/query\/?$/.test(p) && url.searchParams.get("explain")) {
+    const q = url.searchParams.get("explain");
+    const sobjectType = (/\bfrom\s+(\w+)/i.exec(q) || [])[1] || "Account";
+    const where = (/\bwhere\b([\s\S]*)/i.exec(q) || [])[1] || "";
+    const field = (/\b(Id|Name|CreatedDate)\b/.exec(where) || [])[1];
+    const other = (/\b(\w+)\s*(?:=|!=|LIKE|IN\b|<|>)/i.exec(where) || [])[1];
+    const note = f => ({description: "Not considering filter for optimization because unindexed", fields: [f], tableEnumOrId: sobjectType});
+    const scan = {cardinality: 41200, fields: [], leadingOperationType: "TableScan", notes: other && other !== field ? [note(other)] : [], relativeCost: field ? 2.63 : 1.34, sobjectCardinality: 412000, sobjectType};
+    return json(res, 200, {sourceQuery: q, plans: field ? [{...scan, cardinality: 120, fields: [field], leadingOperationType: "Index", notes: [], relativeCost: 0.02}, scan] : [scan]});
+  }
   // A misspelt field fails like Salesforce does (the SOQL ✨ fix demo).
   if (/\/(query|queryAll)\/?$/.test(p) && /\bNme\b/.test(url.searchParams.get("q") || "")) {
     return json(res, 400, [{errorCode: "INVALID_FIELD", message: "\nSELECT Id, Nme FROM Account LIMIT 50\n           ^\nERROR at Row:1:Column:12\nNo such column 'Nme' on entity 'Account'. If you are attempting to use a custom field, be sure to append the '__c' after the custom field name."}]);
@@ -453,7 +469,7 @@ function api(req, res, url) {
     return json(res, 200, {searchRecords});
   }
   if (/\/limits\/?$/.test(p)) return json(res, 200, limitsBody());
-  if (/\/sobjects\/?$/.test(p)) return json(res, 200, {encoding: "UTF-8", maxBatchSize: 200, sobjects: sobjectList});
+  if (/\/sobjects\/?$/.test(p)) return json(res, 200, {encoding: "UTF-8", maxBatchSize: 200, sobjects: [...sobjectList, ...eventObjects]});
   const describe = /\/sobjects\/([A-Za-z0-9_]+)\/describe\/?$/.exec(p);
   if (describe) {
     const d = describes[describe[1]] || {name: describe[1], label: describe[1], labelPlural: describe[1] + "s", custom: describe[1].endsWith("__c"), queryable: true, fields: [field("Id", "id"), field("Name", "string", "Name", {nameField: true})]};
@@ -770,11 +786,13 @@ http.createServer((req, res) => {
   }
   if (url.pathname.startsWith("/mock-github/")) return mockGithub(req, res, url, json);
   if (url.pathname === "/mock-deploy-log") return json(res, 200, {creates: mockDeployLog, lastFieldUpdate: mockLastFieldUpdate});
-  if (url.pathname.startsWith("/services/")) return api(req, res, url);
-  // GET /mock-org?production=1 turns the demo org into production (0 = back).
+  if (url.pathname.startsWith("/services/") || url.pathname.startsWith("/cometd/")) return api(req, res, url);
+  // GET /mock-org?production=1 turns the demo org into production (trial: one
+  // with a trial end date, developer: a Developer Edition, 0 = back).
   if (url.pathname === "/mock-org") {
-    const on = url.searchParams.get("production") === "1";
-    Object.assign(tables.organization[0], {IsSandbox: !on, OrganizationType: on ? "Enterprise Edition" : "Developer Edition"});
+    const kind = url.searchParams.get("production");
+    Object.assign(tables.organization[0], {IsSandbox: !kind || kind === "0", OrganizationType: kind === "1" || kind === "trial" ? "Enterprise Edition" : "Developer Edition",
+      TrialExpirationDate: kind === "trial" ? new Date(Date.now() + 60 * 86400e3).toISOString().replace("Z", "+0000") : null});
     return json(res, 200, tables.organization[0]);
   }
   if (url.pathname === "/mock-llm/last") return json(res, 200, lastLlmRequest);

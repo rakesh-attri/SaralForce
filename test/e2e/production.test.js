@@ -21,6 +21,33 @@ test("the red bar is on every tool and the AI builders, and not in a sandbox", a
   await org.json("/mock-org?production=1");
 });
 
+test("an org with a trial end date gets the bar and the questions too; a Developer Edition doesn't", async () => {
+  await org.json("/mock-org?production=trial");
+  const page = await org.open("import");
+  await bar(page).getByText("127.0.0.1: changes here are live").waitFor();
+  await loadCsv(page, "Account", "Name\nX", {operation: "insert"});
+  await byId(page, "dm-import-run").click();
+  await dialog(page).getByText(/Salesforce lists 127.0.0.1 as a trial org/).waitFor();
+  await org.json("/mock-org?production=developer");
+  const dev = await org.open("soql");
+  await dev.waitForFunction(() => localStorage.getItem("127.0.0.1_orgKind") === "developer");
+  assert.equal(await bar(dev).count(), 0);
+  await org.json("/mock-org?production=1");
+});
+
+test("when the org can't be checked the bar says so, and says production once it can be remembered only in memory", async () => {
+  const c = await org.context();
+  const check = u => /IsSandbox.*FROM.*Organization/i.test(decodeURIComponent(u.href));
+  await c.route(check, r => r.fulfill({status: 400, contentType: "application/json", body: JSON.stringify([{errorCode: "INVALID_FIELD", message: "x"}])}));
+  const page = await org.open("soql", {context: c});
+  await bar(page).getByText(/could not check whether 127.0.0.1 is production/).waitFor();
+  await c.unroute(check);
+  // The browser's storage is full: the kind can't be kept there.
+  await c.addInitScript(() => { const set = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (/_orgKind$/.test(k)) throw new Error("full"); return set.call(this, k, v); }; });
+  const full = await org.open("soql", {context: c});
+  await bar(full).getByText("127.0.0.1: changes here are live").waitFor();
+});
+
 test("an insert in production asks; Cancel sends nothing", async () => {
   const page = await org.open("import");
   await loadCsv(page, "Account", "Name\nAsked", {operation: "insert"});

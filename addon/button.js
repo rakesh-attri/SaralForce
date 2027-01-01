@@ -1149,6 +1149,12 @@
     openUserPopup();
   }
 
+  // Same rule as isLive in core/org-kind.js, which a content script can't import.
+  function orgTag(info) {
+    if (!info || typeof info.sandbox !== "boolean") return "";
+    return info.sandbox ? "Sandbox" : info.developer ? "Developer" : "Prod";
+  }
+
   function paintUserChip(info, labelEl, chipEl) {
     const name = info && info.name && info.name !== "—" ? info.name : "";
     const org = info && info.orgName ? info.orgName : "";
@@ -1157,7 +1163,7 @@
       return;
     }
     chipEl.style.display = "";
-    const tag = info && typeof info.sandbox === "boolean" ? (info.sandbox ? "Sandbox" : "Prod") : "";
+    const tag = orgTag(info);
     if (org && name) {
       labelEl.textContent = tag ? `${org} (${tag}) : Welcome ${name}` : `${org} : Welcome ${name}`;
     } else {
@@ -1175,7 +1181,7 @@
       });
     const ui = getJson(base + "/services/oauth2/userinfo").catch(() => null);
     const orgQ = getJson(base + `/services/data/v${API_VERSION}/query?q=` +
-      encodeURIComponent("SELECT Id,Name,IsSandbox,InstanceName FROM Organization")).catch(() => null);
+      encodeURIComponent("SELECT Id,Name,IsSandbox,OrganizationType,InstanceName FROM Organization")).catch(() => null);
     return Promise.all([ui, orgQ]).then(([u, o]) => {
       const org = (o && o.records && o.records[0]) || {};
       return {
@@ -1186,6 +1192,7 @@
         orgId: org.Id || (u && u.organization_id) || "",
         // Unknown when the Organization query failed: the panel fills it in.
         sandbox: typeof org.IsSandbox === "boolean" ? org.IsSandbox : undefined,
+        developer: /developer edition/i.test(org.OrganizationType || "") || undefined,
         instanceUrl: base
       };
     });
@@ -1234,7 +1241,7 @@
     } else {
       addRow("", info.username);
       addRow("User ID", info.userId);
-      const tag = typeof info.sandbox === "boolean" ? ` (${info.sandbox ? "Sandbox" : "Prod"})` : "";
+      const tag = orgTag(info) && ` (${orgTag(info)})`;
       addRow("", `${info.orgName || "Org"}${tag}`, true);
       addRow("", info.instanceUrl);
       addRow("Org ID", info.orgId);

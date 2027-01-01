@@ -30,6 +30,7 @@ Salesforce login.
 | [Export](#export) | Query builder with preview, Data API or Bulk API 2.0, and CSV, Excel or JSON output. |
 | [Import](#import) | Insert, update, upsert or delete from CSV with mapping templates, validation and result files. |
 | [Logs](#logs) | Trace flags, log search, AI analysis and a ⏱ profiler with hot spots and a timeline. |
+| [Events](#events) | Platform events and change data capture live, with replay, filter and CSV. |
 | [API Explorer](#api-explorer) | Call any REST, Composite, Tooling or SOAP API with your session. |
 | [Code Coverage](#code-coverage) | Coverage per class, covered and uncovered lines, test runs and AI failure explanations. |
 | [Users](#users) | Find, inspect and change users, and answer "why can this user see it?" with Access Check. |
@@ -190,6 +191,8 @@ Details → [docs/FEATURES.md#3-records](docs/FEATURES.md#3-records)
   `FIELDS(ALL)` and keywords; a **field explorer** inserts fields with a click.
 - **Results** with sorting, search and CSV download; 300 rows a page, and **Fetch more rows**
   past 20,000. Tooling API and Recycle Bin toggles; history and saved queries.
+- ✏️ **Restore selected**: bring deleted records back from the Recycle Bin.
+- **Plan**: is the query selective, which index leads, and why others weren't used; ✨ says how to make it faster.
 - ✨ **Write SOQL** from plain English with your org's real fields, ✨ **Explain** a query, and
   ✨ **Suggested fix** with **Apply & Run** when a query fails.
 
@@ -261,6 +264,17 @@ Details → [docs/FEATURES.md#7-import](docs/FEATURES.md#7-import)
 
 Details → [docs/FEATURES.md#8-logs-debug-logs](docs/FEATURES.md#8-logs-debug-logs) ·
 [docs/FEATURES.md#81-profile-a-log--](docs/FEATURES.md#81-profile-a-log--)
+
+### Events
+
+- 👁 **Watch** platform events and change data capture as they happen: several at once, with a
+  filter, full JSON and CSV. Start with new events, everything from the last 72 hours, or a replay Id.
+- **Pause and resume** without missing what was sent in between.
+- ✏️ **Publish test event**, prefilled from the event's fields; asks first.
+
+<img src="docs/screenshots/events.png" alt="Event monitor with live platform events and one event opened as JSON" width="720">
+
+Details → [docs/FEATURES.md#82-event-monitor-](docs/FEATURES.md#82-event-monitor-)
 
 ### API Explorer
 
@@ -428,13 +442,15 @@ Pick a kind from the chips at the top (each shows a count); **＋ New …** crea
   ✨ **Explain all flows simply**.
 - **Business processes**: the life of a record across its stages, who works on it and what they
   see on its page. 💬 **Ask the org** in plain words; 🆕 **What's new** in the last days or since you joined.
+- **🤖 Agents** (Agentforce): every agent's subagents, actions and the flow, Apex or prompt behind each,
+  plus what its user can access. Read-only.
 - **Technical map** for developers; kept in this browser per org; download as **HTML** or
   **Markdown** with Mermaid diagrams.
 
 <img src="docs/screenshots/org-handbook.png" alt="Org Handbook home with the onboarding checklist, business processes and flows" width="720">
 
 Details → [docs/FEATURES.md#13-metadata](docs/FEATURES.md#13-metadata) ·
-[Org Handbook](docs/FEATURES.md#1313-org-handbook--)
+[Org Handbook](docs/FEATURES.md#1314-org-handbook--)
 
 ### OmniStudio
 
@@ -465,6 +481,7 @@ Details → [docs/FEATURES.md#14-omnistudio-](docs/FEATURES.md#14-omnistudio-)
 ### Org Info
 
 - 👁 Organization details, storage and API limits as bars, permission set counts.
+- 👁 **Limits over time**: trends, a warning from 80%, and when a limit would be reached.
 - 👁 Setup Audit Trail (newest 200), Apex jobs and login history.
 - ✨ **AI Org Hygiene Audit**: risks and next steps from read-only facts.
 
@@ -717,6 +734,15 @@ Picklists can also use an org **global value set**, or depend on a **controlling
 
 ## What's New
 
+### v2.6.0
+- **📡 Events** — watch platform events and change data capture live, pause and resume without gaps, replay the last
+  72 hours, filter, download as CSV, and publish a test event
+- **🤖 Agents** (Metadata) — every Agentforce agent with its versions, subagents and actions, the flow, Apex or prompt
+  behind each action, and what the agent's user can access
+- **♻️ Restore from the Recycle Bin** — in SOQL with Recycle Bin on, and Undo an import now also covers deletes
+- **🔎 Query plan** (SOQL → Plan) — is the query selective, which index leads, and why others weren't used
+- **📊 Limits over time** (Org Info) — trends, a warning from 80%, and the date a limit would be reached at this pace
+
 ### v2.5.0
 - **🙈 Personal data stays out of AI requests** — emails, phone numbers, card numbers, record Ids, your org's address
   and secrets become placeholders such as `[EMAIL_1]`, and the real values are put back in the answer on your
@@ -725,7 +751,7 @@ Picklists can also use an org **global value set**, or depend on a **controlling
   restoring, downloading and undoing do. Without a PIN, an import can be undone until the browser closes
 - **⏱️ Org Logins lock themselves** 30 minutes after the last use; choose 5 minutes to 4 hours, or browser close
 - **🟥 Production warning** — a red bar on every tool when the org is production, and a question before inserts, Run
-  Apex, record edits, API writes and metadata saves. Developer and trial orgs are no longer called production
+  Apex, record edits, API writes and metadata saves. Developer Edition orgs are no longer called production
 
 ### v2.4.9
 - **↩ Undo an import** — one click puts the old values back and deletes the records an insert, update or upsert

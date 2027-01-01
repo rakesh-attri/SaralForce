@@ -6,11 +6,12 @@ import {confirmUndo, heldBack} from "../shared/import-undo.js";
 import {importRuns, importUndo, useUndoEntries} from "./import-state.js";
 import {withPin} from "../../ui/pin-dialog.js";
 import {useOrgKind} from "../shared/production.js";
+import {isLive} from "../../core/org-kind.js";
 
 const PIN_TEXT = "The old values this import replaced are encrypted. Enter your Org Logins PIN to see what undoing it would change.";
 
 const h = React.createElement;
-const OPS = {insert: "Insert", update: "Update", upsert: "Upsert"};
+const OPS = {insert: "Insert", update: "Update", upsert: "Upsert", delete: "Delete"};
 const titleOf = e => `${OPS[e.operation] || e.operation} ${e.object}`;
 const count = (n, one, many) => `${fmtNum(n)} ${n === 1 ? one : many}`;
 
@@ -37,7 +38,8 @@ export function UndoCard({run, openId, onOpen}) {
         h("span", {className: "insp-meta"}, [e.fileName, fmtDateTime(e.startedAt)].filter(Boolean).join(" · ")),
         h("span", {className: "insp-meta"}, [
           e.counts.remove ? count(e.counts.remove, "record created", "records created") : "",
-          e.counts.restore ? `${count(e.counts.restore, "old copy", "old copies")} kept` : ""].filter(Boolean).join(" · ") + (e.state === "ready" ? "" : " · not finished yet"))),
+          e.counts.restore ? `${count(e.counts.restore, "old copy", "old copies")} kept` : "",
+          e.counts.undelete ? count(e.counts.undelete, "record deleted", "records deleted") : ""].filter(Boolean).join(" · ") + (e.state === "ready" ? "" : " · not finished yet"))),
       h("div", {className: "dm-btn-row"},
         h("button", {className: "btn btn-secondary btn-sm", disabled: importRuns.active() || isOpen(e, run) || openId === e.id, onClick: () => { setError(""); onOpen(e.id); }}, "Undo…"),
         h("button", {className: "btn btn-secondary btn-sm", disabled: isOpen(e, run), title: "Delete this undo copy from the browser",
@@ -82,7 +84,8 @@ export function UndoPlan({id, onClose}) {
   const held = plan ? plan.changedSince + plan.unsure : 0;
   const left = plan ? plan.total - (includeChanged ? 0 : held) : 0;
   const host = sfConn.instanceHostname || "";
-  const isProd = useOrgKind() === "production";
+  const kind = useOrgKind();
+  const isProd = !!kind && isLive(kind);
 
   // Time may have passed since the check: look once more before writing.
   const start = async () => {
@@ -99,7 +102,12 @@ export function UndoPlan({id, onClose}) {
   const chosen = list => list.filter(r => includeChanged || !heldBack(r)).length;
   const removing = plan ? chosen(plan.remove) : 0;
   const restoring = plan ? chosen(plan.restore) : 0;
-  const lines = plan && [
+  const undeleting = plan && plan.undelete ? plan.undelete.length : 0;
+  const lines = plan && plan.undelete ? [
+    undeleting > 0 && `${count(undeleting, "deleted record comes", "deleted records come")} back from the Recycle Bin, with the child records that were deleted along with ${undeleting === 1 ? "it" : "them"}.`,
+    plan.already > 0 && `${count(plan.already, "record is", "records are")} back already.`,
+    plan.gone > 0 && `${count(plan.gone, "record is", "records are")} no longer in the Recycle Bin, or not visible to you.`
+  ].filter(Boolean) : plan && [
     removing > 0 && `${count(removing, "record", "records")} created by the import will be deleted (to the Recycle Bin).`,
     restoring > 0 && `${count(restoring, "record gets its", "records get their")} old values back, only in the fields the import changed.`,
     plan.already > 0 && `${count(plan.already, "record already has", "records already have")} the old values.`,
@@ -110,7 +118,7 @@ export function UndoPlan({id, onClose}) {
     h("div", {className: "insp-card-title"}, plan ? `Undo ${titleOf(plan.entry)}?` : "Undo an import"),
     state.error && h("div", {className: "insp-error"}, state.error),
     plan && h("div", {className: "insp-meta"}, [plan.entry.fileName, fmtDateTime(plan.entry.startedAt), host + (isProd ? " (production)" : "")].filter(Boolean).join(" · ")),
-    plan && (plan.total ? null : h("div", {className: "insp-ok"}, "Nothing to undo: no record still has what this import wrote.")),
+    plan && (plan.total ? null : h("div", {className: "insp-ok"}, plan.undelete ? "Nothing to undo: none of these records is in the Recycle Bin." : "Nothing to undo: no record still has what this import wrote.")),
     lines && lines.length > 0 && h("ul", {className: "dm-undo-lines"}, lines.map(l => h("li", {key: l}, l))),
     plan && plan.entry.note && h("div", {className: "insp-warn"}, plan.entry.note),
     plan && plan.total > 0 && plan.uncertain && h("div", {className: "insp-warn"},

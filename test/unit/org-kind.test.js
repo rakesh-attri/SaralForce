@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {orgKindOf} from "../../addon/core/org-kind.js";
+import {isLive, orgKindOf} from "../../addon/core/org-kind.js";
 import {changesOrg} from "../../addon/core/api-explorer.js";
 
 test("production, sandbox, developer and trial orgs are told apart", () => {
@@ -17,6 +17,10 @@ test("production, sandbox, developer and trial orgs are told apart", () => {
   // Not enough to tell: never guessed.
   assert.equal(kind(null), "");
   assert.equal(kind({}), "");
+});
+
+test("only a sandbox or a Developer Edition is safe to change without a warning", () => {
+  assert.deepEqual(["production", "trial", "", "sandbox", "developer"].map(isLive), [true, true, true, false, false]);
 });
 
 test("API Explorer: which requests can change the org", () => {

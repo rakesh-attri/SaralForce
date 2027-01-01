@@ -123,6 +123,18 @@ function explainSoql(query, {signal} = {}) {
   return askAi({system: SOQL_EXPLAIN_SYSTEM, user: q.slice(0, 8000), signal, feature: "Explain SOQL"});
 }
 
+const SOQL_PLAN_SYSTEM =
+  "You are a Salesforce performance expert helping an admin. Given a SOQL query and Salesforce's own query plan, say how to make it faster. " +
+  "Prefer a filter on a field that is indexed anyway (Id, Name, OwnerId, CreatedDate, SystemModstamp, RecordTypeId, lookups, external Ids, unique fields), " +
+  "then an external Id or a custom index from Salesforce Support. An index only helps when the filter matches few records; " +
+  "negative filters (!=, NOT IN), leading wildcards and comparing with null usually can't use one. If it is already selective, say so and suggest nothing. " +
+  "Never invent fields. Reply in at most 5 short plain sentences; you may add one improved query on its own line. No markdown.";
+
+// Advice on a query plan (see core/query-plan.js).
+function adviseQueryPlan(query, plan, {signal} = {}) {
+  return askAi({system: SOQL_PLAN_SYSTEM, user: `${String(query).slice(0, 8000)}\n\n${plan}`, signal, feature: "Query plan"});
+}
+
 const METADATA_EXPLAIN_SYSTEM =
   "You are a senior Salesforce developer explaining org metadata to an admin. Given one component " +
   "(an Apex class or trigger, a Flow outline, a validation rule, a Visualforce page or a Lightning component), " +
@@ -618,4 +630,4 @@ function askOrg({context, history, onChunk, signal}) {
   return askAi({feature: "Org Handbook · Ask the org", messages, onChunk, signal});
 }
 
-export {askOrg, orgGuideBusiness, orgGuideEli5, suggestSoqlFix, soqlFromText, explainSoql, explainMetadata, suggestFlowFixes, explainDataQuality, validationRuleFromText, lwcFromText, codeFromText, reviseDraftFromText, explainTestFailure, apexAiCheck, logsAskLlm, releaseNotesFromChanges, explainDeployFailures, chatDeployFailures, runbookFromSteps, explainLogProfile, explainImpact};
+export {askOrg, orgGuideBusiness, orgGuideEli5, suggestSoqlFix, soqlFromText, explainSoql, adviseQueryPlan, explainMetadata, suggestFlowFixes, explainDataQuality, validationRuleFromText, lwcFromText, codeFromText, reviseDraftFromText, explainTestFailure, apexAiCheck, logsAskLlm, releaseNotesFromChanges, explainDeployFailures, chatDeployFailures, runbookFromSteps, explainLogProfile, explainImpact};

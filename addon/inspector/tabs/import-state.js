@@ -8,6 +8,7 @@ import {createImportRuns} from "../shared/import-run.js";
 import {createImportUndo} from "../shared/import-undo.js";
 import {undoStore} from "../shared/import-undo-store.js";
 import {queryAll} from "../shared/query.js";
+import {deletedState, undelete} from "../shared/undelete.js";
 import {ffBulkIngestCreate, ffBulkIngestUpload, ffBulkIngestClose, ffBulkIngestStatus, ffBulkIngestResults, ffBulkJobCancel, ffBulkPoll} from "../shared/bulk-api.js";
 import {ffLoadJson, ffSaveJson, ffGetSession, ffSetSession} from "../shared/session-state.js";
 
@@ -71,6 +72,7 @@ async function runIsLive(id) {
 export const importUndo = createImportUndo({
   retrieve: (object, ids, fields) => sf.retrieve(object, ids, fields),
   query: soql => queryAll(soql),
+  deleted: deletedState,
   store: undoStore,
   isLive: runIsLive,
   // One tab at a time finishes a copy; the other one is told to wait.
@@ -86,7 +88,7 @@ export const importUndo = createImportUndo({
 
 export const importRuns = createImportRuns({
   undo: importUndo,
-  collections: (operation, records, opts) => sf.collections(operation, records, opts),
+  collections: (operation, records, opts) => (operation === "undelete" ? undelete(records, opts) : sf.collections(operation, records, opts)),
   bulk: {
     create: ffBulkIngestCreate,
     upload: ffBulkIngestUpload,

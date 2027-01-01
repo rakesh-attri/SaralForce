@@ -98,6 +98,8 @@ undo copies are deleted after 7 days.
 - AI settings and API keys, the GitHub token, and access tokens from Connect with
   Salesforce.
 - Preferences, query and request history, AI chats, saved drafts and AI usage totals.
+- Limits over time: how much of the org's limits was used, per org, for 90 days (numbers
+  only).
 - Release history, metadata snapshots (also those in a sandbox backup) and Org Handbooks.
 - What a backup or undo copy is about: object and field names, file names, times, counts
   and record Ids.

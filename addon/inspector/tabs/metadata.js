@@ -24,7 +24,9 @@ import {confirmDialog} from "../../ui/confirm.js";
 import {NewDialog, DraftEditor, withOriginals, fileIcon} from "./metadata-new.js";
 import {CmdtDetail} from "./metadata-cmdt.js";
 import {DataQualityPanel} from "./metadata-quality.js";
-import {DETAIL_VIEWS} from "./metadata-views.js";
+import {DETAIL_VIEWS as COMPONENT_VIEWS} from "./metadata-views.js";
+import {AgentView} from "./metadata-agents.js";
+import {listAgents} from "../shared/agents-api.js";
 import {FlowCheck, FlowScanAll, flowIssues} from "./metadata-flow-scan.js";
 import {OrgGuideView} from "./org-guide.js";
 import {openMetadataInTab, metadataTargetFromUrl, isInspectorTab} from "../shared/inspector-tab.js";
@@ -38,6 +40,7 @@ import {searchDataMappers} from "../../core/omni-datamapper.js";
 import {okInProduction} from "../shared/production.js";
 
 const h = React.createElement;
+const DETAIL_VIEWS = {...COMPONENT_VIEWS, agents: AgentView};
 
 const ns = r => (r.NamespacePrefix ? r.NamespacePrefix + "__" : "");
 const byId = (obj, id) => `SELECT ${obj} WHERE Id = '${escapeSoqlString(id)}'`;
@@ -129,6 +132,14 @@ const KINDS = [
     sub: r => r.label,
     source: async () => "",
     setup: () => "/lightning/setup/CustomMetadata/home",
+  },
+  {
+    id: "agents", icon: "🤖", tone: "agent", label: "Agents", type: "AiAgentDefinition", lang: "text", readOnly: true,
+    load: () => listAgents(),
+    name: r => r.name,
+    sub: r => (r.versions.length ? `${r.versions.length} version${r.versions.length === 1 ? "" : "s"}` : "No version yet"),
+    source: async () => "",
+    setup: () => "/lightning/setup/EinsteinCopilot/home",
   },
 ];
 
@@ -804,7 +815,7 @@ function MetadataTab() {
           h("span", {className: "md-kind-ico t-" + k.tone, "aria-hidden": "true"}, k.icon),
           h("span", null, k.label),
           lists[k.id] && h("span", {className: "md-kind-count"}, lists[k.id].length)))),
-      kind && h("button", {className: "btn btn-primary btn-sm md-new-btn", onClick: openNew, "data-tour": "metadata-new"},
+      kind && !kind.readOnly && h("button", {className: "btn btn-primary btn-sm md-new-btn", onClick: openNew, "data-tour": "metadata-new"},
         "＋ New " + (NEW_LABEL[kind.id] || kind.label))),
     kindId !== "guide" && h("div", {className: "md-pkg-bar"},
       h("span", {className: "md-pkg-ico", "aria-hidden": "true"}, "📦"),
@@ -853,7 +864,7 @@ function MetadataTab() {
               errors[kind.id] && h("div", {className: "insp-error"}, errors[kind.id]),
               !lists[kind.id] && !errors[kind.id] && h("div", {className: "insp-meta"}, "Loading…"),
               lists[kind.id] && !shown.length && h("div", {className: "insp-meta md-empty"},
-                t ? "No matches." : `None in this org yet. Use “＋ New” to create one.`),
+                t ? "No matches." : kind.readOnly ? "None in this org." : "None in this org yet. Use “＋ New” to create one."),
               h("div", {className: "sq3-saved-list md-list"},
                 shown.slice(0, 300).map(r => h("div", {
                   key: r.Id,
@@ -893,7 +904,7 @@ function MetadataTab() {
                   h("span", {className: "md-kind-tile lg t-" + kind.tone, "aria-hidden": "true"}, kind.icon),
                   h("div", {className: "md-placeholder-t"}, kind.label),
                   h("div", {className: "insp-meta"}, KIND_HINT[kind.id]),
-                  h("button", {className: "btn btn-secondary btn-sm", onClick: openNew}, "＋ New " + (NEW_LABEL[kind.id] || kind.label))))),
+                  !kind.readOnly && h("button", {className: "btn btn-secondary btn-sm", onClick: openNew}, "＋ New " + (NEW_LABEL[kind.id] || kind.label))))),
     newOpen && kind && h(NewDialog, {
       kind: kind.id, versions, objects, busy, error: deployErr, prefill,
       onClose: () => { setNewOpen(false); setDeployErr(null); },
@@ -917,6 +928,7 @@ const KIND_HINT = {
   aura: "Pick a component to read its definitions.",
   flows: "Pick a flow to see what starts it and each step it runs, in order.",
   rules: "Pick a rule to read its formula and error message.",
+  agents: "Pick an agent to see its subagents, what is behind each action, and what its user can access.",
   cmdt: "Pick a custom metadata type to see its fields and records, or add a record.",
 };
 
