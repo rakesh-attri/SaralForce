@@ -42,6 +42,11 @@ export default [
     languageOptions: {ecmaVersion: 2022, sourceType: "module", globals: {...globals.node}}
   },
   {
+    // Code inside page.evaluate() runs in the browser.
+    files: ["test/e2e/**/*.js"],
+    languageOptions: {globals: {...globals.node, ...globals.browser, ...globals.webextensions}}
+  },
+  {
     files: ["scripts/**/*.cjs"],
     languageOptions: {ecmaVersion: 2022, sourceType: "commonjs", globals: {...globals.node}}
   }

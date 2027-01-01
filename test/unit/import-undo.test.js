@@ -11,6 +11,7 @@ function memoryStore() {
   const rows = [];
   return {
     entries, rows: async (id, kind) => rows.filter(r => r.id === id && r.kind === kind).flatMap(r => r.rows),
+    ids: async (id, kind) => rows.filter(r => r.id === id && r.kind === kind).flatMap(r => r.rows.map(a => a[0])),
     put: async e => { entries.set(e.id, JSON.parse(JSON.stringify(e))); },
     list: async () => [...entries.values()],
     remove: async id => { entries.delete(id); for (let i = rows.length - 1; i >= 0; i--) if (rows[i].id === id) rows.splice(i, 1); },

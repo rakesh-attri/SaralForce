@@ -3,6 +3,7 @@
 // the Options page's "Org Logins" tab. Passwords are encrypted by the service
 // worker with a master PIN and never come back to these pages.
 import {MAX_ORGS, MIN_PIN, MIN_UNLOCK_PIN, ENV_LABELS, validateOrg, pinError} from "../core/org-vault.js";
+import {AUTO_LOCK_MINUTES, autoLockLabel} from "../core/auto-lock.js";
 import {confirmDialog} from "./confirm.js";
 import {typedConfirm} from "./confirm-typed.js";
 
@@ -52,7 +53,7 @@ function PinForm({mode, onDone, onReset}) {
 
   return h("form", {className: "ol-center", onSubmit: submit},
     h("p", {className: "ol-hint"}, setup
-      ? `Set a master PIN (at least ${MIN_PIN} characters). It encrypts your saved passwords. You enter it once per browser session.`
+      ? `Set a master PIN (at least ${MIN_PIN} characters). It encrypts your saved passwords, and the record data in sandbox backups and import undo copies.`
       : "Enter your master PIN to unlock your saved logins."),
     h("label", {className: "ol-field"}, h("span", null, setup ? "New PIN" : "PIN"),
       h("input", {className: "ol-input", type: "password", autoFocus: true, autoComplete: "off", value: pin, onChange: e => setPin(e.target.value)})),
@@ -61,7 +62,7 @@ function PinForm({mode, onDone, onReset}) {
     error && h("p", {className: "ol-error", role: "alert"}, error),
     h("button", {className: "ol-btn ol-btn-primary", type: "submit", disabled: busy, style: {width: "100%"}},
       busy ? "Working…" : setup ? "Set PIN" : "Unlock"),
-    setup && h("p", {className: "ol-hint", style: {marginTop: "10px"}}, "There is no way to recover a forgotten PIN; you would re-enter your logins."),
+    setup && h("p", {className: "ol-hint", style: {marginTop: "10px"}}, "There is no way to recover a forgotten PIN: you would re-enter your logins, and encrypted backups would be lost."),
     !setup && h("button", {className: "ol-btn ol-btn-link", type: "button", onClick: onReset, style: {marginTop: "8px"}}, "Forgot PIN?"));
 }
 
@@ -195,7 +196,8 @@ export function OrgLoginsManager({onClose = null} = {}) {
 
   async function reset() {
     const ok = await typedConfirm({title: "Reset Org Logins?", word: "RESET", confirmLabel: "Reset",
-      message: "Without the PIN the saved passwords cannot be read. This deletes all saved logins so you can set a new PIN."});
+      message: "Without the PIN the saved passwords cannot be read. This deletes all saved logins so you can set a new PIN.\n\n" +
+        "Record data encrypted with this PIN (sandbox backups, import undo copies) can't be opened any more either, unless you later restore an Org Logins backup that was made with this PIN."});
     if (ok) apply(await sendOrgLogins("orgVaultReset"));
   }
 
@@ -208,6 +210,7 @@ export function OrgLoginsManager({onClose = null} = {}) {
     body = [
       status.afterUpdate && h("p", {key: "u", className: "ol-hint", style: {textAlign: "center"}},
         "SaralForce was updated, so your saved logins are locked. They are all still here: enter your PIN to unlock them."),
+      !status.afterUpdate && status.timedOut && h("p", {key: "t", className: "ol-hint", style: {textAlign: "center"}}, "Locked because it was not used for a while."),
       status.orgs.length > 0 && h("p", {key: "n", className: "ol-hint", style: {textAlign: "center"}},
         `${status.orgs.length} saved org${status.orgs.length === 1 ? "" : "s"}: ${status.orgs.map(o => o.name).join(", ")}`),
       h(PinForm, {key: "f", mode: "unlock", onDone: apply, onReset: reset}),
@@ -232,6 +235,27 @@ export function OrgLoginsManager({onClose = null} = {}) {
       h("span", {className: "ol-sub"}, full ? `${MAX_ORGS} of ${MAX_ORGS} saved` : `${status.orgs.length} of ${MAX_ORGS} saved`),
       h("button", {className: "ol-btn ol-btn-primary", disabled: full, title: full ? "Delete an org to add another" : "",
         onClick: () => setEditing({})}, "+ Add org")));
+}
+
+// When Org Logins locks itself (Options page).
+export function AutoLockSetting() {
+  const [status, setStatus] = React.useState(null);
+  const [error, setError] = React.useState("");
+  React.useEffect(() => { sendOrgLogins("orgVaultStatus").then(setStatus); }, []);
+  if (!status || !status.ok || !status.setUp) return null;
+  const change = async minutes => {
+    setError("");
+    const res = await sendOrgLogins("orgVaultAutoLock", {minutes});
+    if (res.ok) setStatus(res);
+    else setError(/Locked/.test(res.error || "") ? "Unlock Org Logins above first, then change this." : res.error);
+  };
+  return h("div", {className: "ol-never"},
+    h("label", {className: "ol-field"},
+      h("span", null, "Lock Org Logins"),
+      h("select", {className: "ol-select", value: status.autoLock, onChange: e => change(Number(e.target.value))},
+        AUTO_LOCK_MINUTES.map(m => h("option", {key: m, value: m}, autoLockLabel(m))))),
+    h("p", {className: "ol-hint"}, "Counted from the last time a login or an encrypted backup was opened. It always locks when the browser closes."),
+    error && h("p", {className: "ol-error", role: "alert"}, error));
 }
 
 // Usernames the save prompt was told "Never" for, with a way to undo it.

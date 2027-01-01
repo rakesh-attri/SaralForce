@@ -78,6 +78,26 @@ export async function saveBytes(id, bytes) {
   await tx("blobs", "readwrite", s => s.put({id, data: new Blob([bytes], {type: "application/zip"})}));
 }
 
+// Locked bytes ({sealed, data} from data-lock.js): record data of backups.
+export async function saveLocked(id, {sealed, data}) {
+  await tx("blobs", "readwrite", s => s.put({id, sealed, data: new Blob([data])}));
+}
+// → {bytes, sealed?} as stored, or null.
+export async function loadStored(id) {
+  const row = await tx("blobs", "readonly", s => s.get(id));
+  return row && row.data ? {bytes: new Uint8Array(await row.data.arrayBuffer()), sealed: row.sealed} : null;
+}
+// Swaps stored bytes for locked ones, unless they were deleted meanwhile. → done?
+export async function replaceStored(id, {sealed, data}) {
+  const row = {id, sealed, data: new Blob([data])};
+  let done = false;
+  await tx("blobs", "readwrite", s => {
+    const r = s.getKey(id);
+    r.onsuccess = () => { if (r.result !== undefined) { done = true; s.put(row); } };
+  });
+  return done;
+}
+
 export async function loadBytes(id) {
   const row = await tx("blobs", "readonly", s => s.get(id));
   if (!row || !row.data) return null;

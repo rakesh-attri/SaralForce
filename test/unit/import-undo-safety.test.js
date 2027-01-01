@@ -17,6 +17,7 @@ function memoryStore() {
     put: async e => { entries.set(e.id, structuredClone(e)); }, list: async () => structuredClone([...entries.values()]),
     remove: async id => { entries.delete(id); rows = rows.filter(r => r.id !== id); },
     addRows: async (id, kind, list) => { rows.push({id, kind, list}); },
+    ids: async (id, kind) => rows.filter(r => r.id === id && r.kind === kind).flatMap(r => r.list.map(a => a[0])),
     rows: async (id, kind) => rows.filter(r => r.id === id && r.kind === kind).flatMap(r => r.list)};
 }
 

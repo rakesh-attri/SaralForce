@@ -6,7 +6,8 @@ import {queryAll as connQuery, listComponents, loadCatalog} from "./deploy-api.j
 import {retrieveAll, keepObject} from "../tabs/release-compare.js";
 import {presetTypes, componentsFromZip} from "../../core/deploy.js";
 import {snapshotRecord} from "../../core/release-history.js";
-import {saveSnapshot, saveBytes, loadBytes, saveBackup} from "./release-store.js";
+import {saveSnapshot, saveLocked, loadStored, saveBackup} from "./release-store.js";
+import {lockBytes, unlockBytes} from "./data-lock.js";
 import {ffBulkQueryCreate, ffBulkQueryStatus, ffBulkQueryResults, ffBulkPoll} from "./bulk-api.js";
 import {mergeCsvChunks} from "../../core/bulk.js";
 import {parseCsv} from "../../core/csv.js";
@@ -138,17 +139,19 @@ export async function backupSandbox(org, {sandboxName, objects = [], metadata = 
       onTick: j => onStatus(`Backing up ${object}… ${j.numberRecordsProcessed || 0} records`)});
     const rows = parseCsv(csv).records.length;
     const blobId = `bakdata-${Date.now().toString(36)}-${object}`;
-    await saveBytes(blobId, textToBytes(csv));
+    await saveLocked(blobId, await lockBytes(textToBytes(csv)));
     data.push({object, label: d.label || object, rows, blobId, fields, refs, bytes: csv.length});
   }
   const size = data.reduce((s, x) => s + x.bytes, 0);
   return saveBackup({sandbox: sandboxName || org.name, orgId: org.orgId || "", orgHost: org.host, orgName: org.name, snapshotId, metaCount, notSaved, data, size});
 }
 
-// Rows of a backed-up object (header row → objects).
+// Rows of a backed-up object (header row → objects). Encrypted: needs the Org
+// Logins PIN (error code LOCKED).
 export async function backupRows(item) {
-  const bytes = await loadBytes(item.blobId);
-  if (!bytes) throw new Error(`The ${item.object} backup is missing from this browser.`);
+  const stored = await loadStored(item.blobId);
+  if (!stored) throw new Error(`The ${item.object} backup is missing from this browser.`);
+  const bytes = stored.sealed ? await unlockBytes(stored.sealed, stored.bytes) : stored.bytes;
   const parsed = parseCsv(bytesToText(bytes));
   if (parsed.parseError) throw new Error(`The ${item.object} backup can't be read: ${parsed.parseError}`);
   return parsed.records;
@@ -158,7 +161,7 @@ export async function backupRows(item) {
 // → [{object, inserted, failed, errors: [{row, message}]}]
 // row + prodHost (the sandbox and its production) let a backup from before a
 // refresh through; originConfirmed: the user accepted one the history can't prove.
-export async function restoreData(org, backup, {row = null, prodHost = "", originConfirmed = false, objects, maxRows = 50000, onStatus = () => {}, signal} = {}) {
+export async function restoreData(org, backup, {row = null, prodHost = "", originConfirmed = false, objects, maxRows = 50000, onStatus = () => {}, signal, rowsOf = backupRows} = {}) {
   const origin = row ? backupOrigin(backup, {row, prodHost, org}) : backupMatchesOrg(backup, org) ? "same" : "";
   if (!origin || (origin === "unproven" && !originConfirmed)) throw new Error(`This backup was taken from ${backup.orgName || backup.orgHost || "another org"}, not ${org.host}: it can only be restored there.`);
   const items = backup.data.filter(d => !objects || objects.includes(d.object));
@@ -167,7 +170,7 @@ export async function restoreData(org, backup, {row = null, prodHost = "", origi
   const out = [];
   for (const name of order) {
     const item = items.find(d => d.object === name);
-    const rows = (await backupRows(item)).slice(0, maxRows);
+    const rows = (await rowsOf(item)).slice(0, maxRows);
     const recs = rows.map(r => restoreRecord(r, {fields: item.fields.filter(f => f !== "Id"), refs: item.refs, idMap}));
     let inserted = 0;
     const errors = [];

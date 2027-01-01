@@ -5,8 +5,11 @@
 //   DROP    the connection breaks after the call was received
 //   NOFILE  (Bulk) the failed-records file cannot be fetched
 //   JOBFAIL (Bulk) the job ends as Failed
-const CALL_MS = 700;
-const JOB_MS = 8000;
+// The browser tests set MOCK_FAST=1: same answers, sooner.
+const FAST = process.env.MOCK_FAST === "1";
+const CALL_MS = FAST ? 60 : 700;
+const JOB_MS = FAST ? 800 : 8000;
+const QUERY_ROWS = FAST ? 600 : 12000;
 const jobs = new Map();
 // Records written here, by Id, so an undo can be tried: a record never seen
 // before reads as "Old <field>". GET /services/mock-import?edit=<Id> changes one, ?reset=1 forgets all.
@@ -108,9 +111,9 @@ export function importRest(req, res, url, json) {
   if (!job) { json(res, 404, [{errorCode: "NOT_FOUND", message: "No such job"}]); return true; }
   if (kind === "query") {
     if (part === "results") {
-      const limit = Number((/\bLIMIT\s+(\d+)/i.exec(job.query) || [])[1] || 12000);
-      csv(res, '"Id","Name"\n' + Array.from({length: Math.min(limit, 12000)}, (_, i) => `"001${String(i).padStart(15, "0")}","Mock ${i + 1}"`).join("\n") + "\n");
-    } else json(res, 200, {id, state: "JobComplete", query: job.query, numberRecordsProcessed: 12000});
+      const limit = Number((/\bLIMIT\s+(\d+)/i.exec(job.query) || [])[1] || QUERY_ROWS);
+      csv(res, '"Id","Name"\n' + Array.from({length: Math.min(limit, QUERY_ROWS)}, (_, i) => `"001${String(i).padStart(15, "0")}","Mock ${i + 1}"`).join("\n") + "\n");
+    } else json(res, 200, {id, state: "JobComplete", query: job.query, numberRecordsProcessed: QUERY_ROWS});
     return true;
   }
   if (part === "batches") {

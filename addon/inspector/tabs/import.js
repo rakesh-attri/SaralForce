@@ -796,7 +796,7 @@ function ImportTab() {
                 "calls completed before a failure stay saved."),
           !opDef.destructive && h("label", {className: "sq3-check",
             title: "Copies the old values of the records this import changes, and notes the Ids of those it creates, " +
-              "so you can undo it for 7 days. The copy stays in this browser and is not encrypted."},
+              "so you can undo it for 7 days. The copy stays in this browser, encrypted with your Org Logins PIN. Without a PIN it lasts until the browser closes."},
             h("input", {type: "checkbox", checked: keepUndo, onChange: e => setKeepUndo(e.target.checked)}),
             h("span", null, "Keep an undo copy")),
           !opDef.destructive && keepUndo && records.length > 0 && undoUnavailable(operation, records.length) &&
