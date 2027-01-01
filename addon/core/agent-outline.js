@@ -94,20 +94,25 @@ export function readAgentVersion(xml) {
     if (c.children.length || !c.text || ["fullName", "description", "label", "masterLabel"].includes(c.tag)) continue;
     if (/Message$/.test(c.tag)) messages.push([c.tag, c.text]); else settings.push([c.tag, c.text]);
   }
-  const byName = new Map();
-  const all = [...actions, ...subagents.flatMap(s => s.own)];
-  for (const a of all) for (const n of a.aliases) byName.set(n, a);
+  // The same action name can be in several subagents: its own comes first, then
+  // one kept outside them, then another subagent's if only one has that name.
+  const named = (list, n) => list.filter(a => a.aliases.includes(n));
+  const others = subagents.flatMap(s => s.own);
+  const find = (s, n) => {
+    const elsewhere = named(others, n);
+    return named(s.own, n)[0] || named(actions, n)[0] || (elsewhere.length === 1 ? elsewhere[0] : null);
+  };
   const used = new Set();
   const missing = new Set();
   for (const s of subagents) {
     const list = new Set(s.own);
-    for (const n of s.links) { const a = byName.get(n); if (a) list.add(a); else missing.add(n); }
+    for (const n of s.links) { const a = find(s, n); if (a) list.add(a); else missing.add(n); }
     s.actions = [...list];
-    s.open = s.links.filter(n => !byName.has(n));
+    s.open = s.links.filter(n => !find(s, n));
     s.actions.forEach(a => used.add(a));
   }
   const topics = new Set(subagents.flatMap(s => [s.name, ...s.aliases]));
-  for (const n of loose) if (!byName.has(n) && !topics.has(n)) missing.add(n);
+  for (const n of loose) if (!named([...actions, ...others], n).length && !topics.has(n)) missing.add(n);
   return {root: root.tag, label: child(root, "label", "masterLabel"), description: child(root, "description"), settings, messages,
     subagents, actions: actions.filter(a => !used.has(a)), missing: [...missing], unread: [...unread]};
 }

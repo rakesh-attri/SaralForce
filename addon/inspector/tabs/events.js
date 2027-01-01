@@ -83,10 +83,11 @@ export function EventsTab() {
           : h("button", {className: "btn btn-primary btn-sm", disabled: !picked.length, onClick: start}, "▶ Watch"),
         !active && s.channels.length > 0 && canFillGap() && h("button", {className: "btn btn-secondary btn-sm", onClick: resume,
           title: "Goes on after the last event you saw, including those sent since"}, "Resume where I paused"),
+        !active && s.channels.length > 0 && !s.why && !canFillGap() && h("span", {className: "insp-meta"}, "No event had come in yet, so there is no place to go on from: Watch starts with new events."),
         h(PublishButton, {channels: (all || []).filter(c => c.kind === "Platform event"), preferred: picked})),
       error && h("div", {className: "insp-error"}, error),
       s.why && s.status !== "on" && h("div", {className: s.status === "off" ? "insp-error" : "insp-warn"}, s.why),
-      s.notices.map(n => h("div", {key: n, className: "insp-warn"}, n)),
+      s.notices.map((n, i) => h("div", {key: i, className: "insp-warn"}, n)),
       h("div", {className: "insp-meta"}, "Every event delivered here counts toward your org's daily event allowance" +
         (left && left.length ? ` (${left.map(l => `${l.label}: ${fmtNum(l.used)} of ${fmtNum(l.max)}`).join(" · ")})` : "") +
         ". Watching goes on while you use other tools, and stops when SaralForce closes. Change events arrive only for objects selected in Setup → Change Data Capture.")),

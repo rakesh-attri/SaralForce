@@ -25,6 +25,7 @@ export function watchChannels({post, channels, onEvent, onState = () => {}, onNo
   let renewed = false;
   const id = () => String(++seq);
 
+  const refused = text => Object.assign(new Error(text), {refused: true});
   const fatal = text => Object.assign(new Error(text), {fatal: true});
   const again = text => Object.assign(new Error(text), {handshake: true});
 
@@ -54,35 +55,51 @@ export function watchChannels({post, channels, onEvent, onState = () => {}, onNo
     if (!m) throw new Error("Salesforce's answer was incomplete");
     if (!m.successful) throw codeOf(m) === 401 ? Object.assign(new Error(textOf(m)), {status: 401}) : m.advice && m.advice.reconnect === "none" ? fatal(textOf(m)) : new Error(textOf(m));
     clientId = m.clientId;
-    for (const channel of Object.keys(last)) await subscribe(channel);
+    for (const channel of Object.keys(last)) {
+      try {
+        await subscribe(channel);
+      } catch (e) {
+        if (!e.refused) throw e;
+        // The others go on without it.
+        delete last[channel];
+        if (!Object.keys(last).length) throw fatal(e.message);
+        onNotice(`Not watching ${e.message}`);
+      }
+    }
   }
 
   async function subscribe(channel, retry = true) {
     const [m] = (await send([{channel: "/meta/subscribe", clientId, subscription: channel, ext: {replay: {[channel]: last[channel]}}, id: id()}])).filter(x => x.channel === "/meta/subscribe");
     if (m && m.successful) return;
-    const why = m ? textOf(m) : "no answer";
-    if (m && codeOf(m) === 403 && /unknown client/i.test(m.error)) throw again(why);
+    if (!m) throw new Error("Salesforce's answer was incomplete");
+    const why = textOf(m);
+    const code = codeOf(m);
+    if (code === 403 && /unknown client/i.test(m.error)) throw again(why);
+    if (code === 401) throw Object.assign(new Error(why), {status: 401});
+    if (code >= 500) throw new Error(why);
     // The place asked for is no longer kept (72 hours): go on with new events.
-    if (retry && m && codeOf(m) === 400 && last[channel] !== NEW_ONLY && /replay/i.test(m.error)) {
+    if (retry && code === 400 && last[channel] !== NEW_ONLY && /replay/i.test(m.error)) {
       onNotice(`${channel}: events from replay Id ${last[channel]} on are no longer kept. Showing new ones only; some may be missing.`);
       last[channel] = NEW_ONLY;
       await subscribe(channel, false);
       return;
     }
-    throw fatal(`${channel}: ${why}`);
+    throw refused(`${channel}: ${why}`);
   }
 
   async function loop() {
     let wait = 0;
     let fresh = true;
+    let wasOn = false;
     while (!signal.aborted) {
       try {
         if (!clientId) {
           onState(fresh ? "connecting" : "waiting", "");
-          const blind = fresh ? [] : Object.keys(last).filter(c => last[c] === NEW_ONLY);
+          const blind = !wasOn ? [] : Object.keys(last).filter(c => last[c] === NEW_ONLY);
           await handshake();
           // Without an event to go on from, the gap can't be filled.
           if (blind.length) onNotice(`The connection was lost for a moment. Events sent in between on ${blind.join(", ")} are not shown.`);
+          wasOn = true;
           onState("on", "");
         }
         const answer = await send([{channel: "/meta/connect", clientId, connectionType: "long-polling", id: id()}]);

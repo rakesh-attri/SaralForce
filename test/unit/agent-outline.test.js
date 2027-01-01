@@ -47,6 +47,17 @@ test("shared subagents and actions come from their own files", () => {
   assert.deepEqual(addShared(readAgentVersion(V68), new Map()).missing, ["Shared_Refund"]);
 });
 
+test("two subagents with the same action name keep their own", () => {
+  const sub = (n, target, links = ["Find"]) => `<subagents><localDeveloperName>${n}</localDeveloperName>${links.map(l => `<actionLinks><localDeveloperName>${l}</localDeveloperName></actionLinks>`).join("")}` +
+    `${target ? `<actions><localDeveloperName>Find</localDeveloperName><invocationTarget>${target}</invocationTarget><invocationTargetType>flow</invocationTargetType></actions>` : ""}</subagents>`;
+  const read = body => readAgentVersion(`<AiAgentDefinitionVersion><planner>${body}</planner></AiAgentDefinitionVersion>`);
+  const of = v => v.subagents.map(s => [s.name, s.actions.map(a => a.target), s.open]);
+  assert.deepEqual(of(read(sub("One", "Flow_One") + sub("Two", "Flow_Two"))), [["One", ["Flow_One"], []], ["Two", ["Flow_Two"], []]]);
+  // A third that only points to the name: which one is meant can't be told.
+  assert.deepEqual(of(read(sub("One", "Flow_One") + sub("Two", "Flow_Two") + sub("Three", ""))).at(-1), ["Three", [], ["Find"]]);
+  assert.deepEqual(of(read(sub("One", "Flow_One") + sub("Three", ""))).at(-1), ["Three", ["Flow_One"], []]);
+});
+
 test("broken or unexpected files don't throw", () => {
   assert.equal(readAgentVersion(""), null);
   assert.equal(readAgentVersion("<x/>"), null);

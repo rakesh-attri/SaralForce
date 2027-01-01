@@ -1,20 +1,25 @@
 // What the Events tab shows, apart from the screen. Pure, unit-tested.
 
+const STANDARD = /^(?!\w*ChangeEvent$)[A-Za-z]\w*Event(Stream)?$/;
+
 // The channels an org offers, from the global describe. Platform events end in
 // __e; change events in ChangeEvent (AccountChangeEvent, Invoice__ChangeEvent).
 export function channelsOf(sobjects) {
   const list = (sobjects || []).filter(o => o && o.name);
   const events = list.filter(o => /__e$/.test(o.name)).map(o => ({channel: "/event/" + o.name, name: o.name, label: o.label || o.name, kind: "Platform event"}));
   const changes = list.filter(o => /ChangeEvent$/.test(o.name)).map(o => ({channel: "/data/" + o.name, name: o.name, label: o.label || o.name, kind: "Change event"}));
+  // Salesforce's own, such as BatchApexErrorEvent. Objects with such a name that
+  // can be queried (LoginEvent…) are stored records, not a stream.
+  const standard = list.filter(o => STANDARD.test(o.name) && o.queryable === false).map(o => ({channel: "/event/" + o.name, name: o.name, label: o.label || o.name, kind: "Standard event"}));
   const by = (a, b) => a.label.localeCompare(b.label);
-  return [...events.sort(by), {channel: "/data/ChangeEvents", name: "ChangeEvents", label: "All selected change events", kind: "Change event"}, ...changes.sort(by)];
+  return [...events.sort(by), ...standard.sort(by), {channel: "/data/ChangeEvents", name: "ChangeEvents", label: "All selected change events", kind: "Change event"}, ...changes.sort(by)];
 }
 
 // What someone typed → a channel, or "" when it can't be one.
 export function toChannel(text) {
   const t = String(text || "").trim();
   if (/^\/(event|data|topic|u)\/[\w/]+$/.test(t)) return t;
-  if (/^\w+(__e|EventStream)$/.test(t)) return "/event/" + t;
+  if (/^\w+__e$/.test(t) || STANDARD.test(t)) return "/event/" + t;
   if (/^\w*(ChangeEvents?|__chn)$/.test(t)) return "/data/" + t;
   return "";
 }
@@ -32,6 +37,14 @@ export function toRow({channel, replayId, data}, key, receivedAt) {
     text: fields.slice(0, 6).map(([k, v]) => `${k}: ${say(v).slice(0, 80)}`).join(" · "),
     search: (channel + " " + JSON.stringify(data)).toLowerCase()
   };
+}
+
+// Adds an event to the list, newest first. → the same list when it is in it
+// already (the same events can be asked for again).
+export function addRow(rows, row) {
+  if (row.replayId != null && rows.some(r => r.replayId === row.replayId && r.channel === row.channel)) return rows;
+  const i = rows.findIndex(r => r.at <= row.at);
+  return i < 0 ? [...rows, row] : [...rows.slice(0, i), row, ...rows.slice(i)];
 }
 
 export const matches = (row, term) => String(term || "").toLowerCase().split(/\s+/).filter(Boolean).every(w => row.search.includes(w));

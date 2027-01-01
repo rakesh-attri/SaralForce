@@ -233,9 +233,9 @@ The **Events** tab shows platform events and change data capture live.
 
 | You can | Details |
 |---|---|
-| 👁 Watch | Add up to 10 platform events, change events or channels (pick from the list or type one, e.g. `/data/My__chn`), then **Watch**. It goes on while you use other tools and stops when SaralForce closes. |
+| 👁 Watch | Add up to 10 platform events (your own, or Salesforce's such as `BatchApexErrorEvent`), change events or channels (pick from the list or type one, e.g. `/data/My__chn`), then **Watch**. One that Salesforce refuses is named; the others go on. It goes on while you use other tools and stops when SaralForce closes. |
 | Start with | New events only, all that Salesforce still has (up to 72 hours), or events after a replay Id. |
-| Pause · Resume | **Resume where I paused** also brings the events sent in between. After a lost connection this happens by itself; where a gap can't be filled, it says so. |
+| Pause · Resume | **Resume where I paused** also brings the events sent in between, for every event you had already received one of; for the others it says that it can't. After a lost connection this happens by itself; where a gap can't be filled, it says so. |
 | Filter · CSV | Search any field or value; open an event for its full JSON; download the listed events. The newest 2,000 are listed. |
 | ✏️ Publish test event | Prefilled from the event's fields. Always asks first: triggers, flows and outside systems react to it for real. |
 

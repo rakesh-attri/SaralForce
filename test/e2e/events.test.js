@@ -40,6 +40,54 @@ test("events show live; pausing keeps the place, resuming brings the ones in bet
   assert.match(fs.readFileSync(await file.path(), "utf8"), /Order_Number__c[\s\S]*SO-Elsewhere/);
 });
 
+test("a quiet event doesn't take Resume away; asking again lists nothing twice; a refused one is named", async () => {
+  const page = await org.open("events");
+  await pick(page, "Order Event");
+  await pick(page, "Account Change Event");
+  await pick(page, "Denied Event");
+  await page.getByRole("button", {name: "▶ Watch"}).click();
+  await page.getByText(/Not watching \/event\/Denied__e: You don't have access/).waitFor();
+  const rows = byId(page, "ev-list").locator(".ev-row");
+  await publish("Before");
+  await rows.first().getByText("Status__c: Before").waitFor();
+  await page.getByRole("button", {name: "⏸ Pause"}).click();
+  await publish("Between");
+  await page.getByRole("button", {name: "Resume where I paused"}).click();
+  await rows.first().getByText("Status__c: Between").waitFor();
+  await page.getByText(/No event had come in on \/data\/AccountChangeEvent before the pause/).waitFor();
+  const all = async () => {
+    await page.getByRole("button", {name: "⏸ Pause"}).click();
+    await page.getByLabel("Start with").selectOption("all");
+    await page.getByRole("button", {name: "▶ Watch"}).click();
+    await page.getByText("UPDATE Account 001dN00000Acme1QAL").waitFor();
+    await page.waitForTimeout(500);
+    return rows.count();
+  };
+  assert.equal(await all(), await all());
+});
+
+test("watching goes on when another tool has already picked up the new session", async () => {
+  const c = await org.context();
+  let expire;
+  const expired = new Promise(r => { expire = r; });
+  let first = true;
+  await c.route("**/cometd/**", async r => {
+    if (!first || !/meta\/connect/.test(r.request().postData())) return r.continue();
+    first = false;
+    await expired;
+    return r.fulfill({json: [{channel: "/meta/connect", successful: false, error: "401::Authentication invalid", advice: {reconnect: "none"}}]});
+  });
+  const page = await org.open("events", {context: c});
+  await pick(page, "Order Event");
+  await page.getByRole("button", {name: "▶ Watch"}).click();
+  await byId(page, "ev-status").getByText("Watching", {exact: true}).waitFor();
+  await page.evaluate(async () => { (await import("/inspector.js")).sfConn.sessionId = "FAKE_SESSION_NEW"; });
+  expire();
+  await page.getByText(/The connection was lost for a moment/).waitFor();
+  await publish("AfterLogin");
+  await byId(page, "ev-list").getByText("Status__c: AfterLogin").waitFor();
+});
+
 test("replay shows what Salesforce still has; a refused event says why", async () => {
   const page = await org.open("events");
   await pick(page, "Account Change Event");

@@ -9,7 +9,7 @@ put("/event/Order_Event__e", {Order_Number__c: "SO-1041", Status__c: "Shipped", 
 put("/event/Order_Event__e", {Order_Number__c: "SO-1042", Status__c: "Cancelled", Amount__c: 90});
 put("/data/AccountChangeEvent", {ChangeEventHeader: {entityName: "Account", changeType: "UPDATE", recordIds: ["001dN00000Acme1QAL"], changedFields: ["Industry"], commitTimestamp: Date.now(), commitUser: "005dN00000AKqG1QAL"}, Industry: "Energy"});
 
-export const eventObjects = [{name: "Order_Event__e", label: "Order Event", custom: true, queryable: false}, {name: "Denied__e", label: "Denied Event", custom: true, queryable: false},
+export const eventObjects = [{name: "Order_Event__e", label: "Order Event", custom: true, queryable: false}, {name: "Denied__e", label: "Denied Event", custom: true, queryable: false}, {name: "BatchApexErrorEvent", label: "Batch Apex Error Event", custom: false, queryable: false},
   {name: "AccountChangeEvent", label: "Account Change Event", custom: false, queryable: false}];
 export const eventDescribe = field => ({name: "Order_Event__e", label: "Order Event", labelPlural: "Order Events", custom: true, queryable: false, fields: [
   field("ReplayId", "string", "Replay ID"), field("Order_Number__c", "string", "Order Number", {custom: true}), field("Status__c", "string", "Status", {custom: true}), field("Amount__c", "currency", "Amount", {custom: true})]});

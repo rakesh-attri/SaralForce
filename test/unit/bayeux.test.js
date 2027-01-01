@@ -77,6 +77,23 @@ test("a channel that is refused stops with Salesforce's reason", async () => {
   assert.deepEqual(r.states.at(-1), ["off", `${X}: create_denied`]);
 });
 
+test("one refused channel doesn't stop the others", async () => {
+  const s = server({kept: [3]});
+  const real = s.post;
+  s.post = async (m, o) => (m[0].channel === "/meta/subscribe" && /Denied/.test(m[0].subscription)
+    ? [{channel: "/meta/subscribe", successful: false, error: "403:x:no access"}] : real(m, o));
+  const r = await watch(s, {channels: {"/event/Denied__e": NEW_ONLY, [X]: NEW_ONLY}, until: x => x.got.length});
+  assert.deepEqual(r.got, [3]);
+  assert.deepEqual(r.notices, ["Not watching /event/Denied__e: no access"]);
+  assert.deepEqual(Object.keys(r.places), [X]);
+});
+
+test("a busy server or an expired session while subscribing is not a refusal", async () => {
+  const s = server({kept: [3], script: [{on: "/meta/subscribe", answer: {error: "503::busy"}}, {on: "/meta/subscribe", answer: {error: "401::Authentication invalid"}}]});
+  const r = await watch(s, {until: x => x.got.length, renew: async () => true});
+  assert.deepEqual([r.got, r.notices], [[3], []]);
+});
+
 test("a place that is no longer kept goes on with new events and says so", async () => {
   const s = server({kept: [3], script: [{on: "/meta/subscribe", answer: {error: "400::The replayId {1} you provided was invalid."}}]});
   const r = await watch(s, {channels: {[X]: 1}, until: x => x.got.length});

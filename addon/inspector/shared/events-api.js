@@ -8,7 +8,17 @@ import {ffDescribeObject} from "./describe.js";
 // A connect call is held open by Salesforce for up to 110 seconds.
 const HOLD_MS = 130000;
 
-export async function streamPost(messages, {signal}) {
+// One stream's connection: renew() also counts as done when another tool has
+// already picked up a new session since the last call was sent.
+export function streamConnection() {
+  let used = "";
+  return {
+    post: (messages, opts) => { used = sfConn.sessionId; return streamPost(messages, opts); },
+    renew: async () => sfConn.sessionId !== used || sfConn.renewSession()
+  };
+}
+
+async function streamPost(messages, {signal}) {
   const ctl = new AbortController();
   const stop = () => ctl.abort();
   const timer = setTimeout(stop, HOLD_MS);
