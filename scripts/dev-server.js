@@ -22,6 +22,7 @@ import {analyticsRest, analyticsSoap, analyticsLlm, analyticsState, resetAnalyti
 import {addFlowDescribes, flowsRest, flowsLlm} from "./mock-flows.js";
 import {addCommunity} from "./mock-community.js";
 import {importRest} from "./mock-import.js";
+import {agentTables} from "./mock-agents.js";
 import {eventsRest, eventObjects, eventDescribe} from "./mock-events.js";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -184,6 +185,7 @@ addOrgGuideMock(tables);
 addOrgGuideApps(tables);
 addOrgGuidePeople(tables);
 addSandboxChecklistMock(tables);
+Object.assign(tables, agentTables(ME));
 addOrgGuideDescribes(describes, field);
 addFlowDescribes(describes, field);
 describes.Order_Event__e = eventDescribe(field);
