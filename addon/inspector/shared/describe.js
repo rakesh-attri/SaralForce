@@ -102,7 +102,7 @@ async function recordsListObjects() {
   const res = await sfConn.rest(`/services/data/v${apiVersion}/sobjects/`, {useCache: false});
   const list = (res.sobjects || [])
     .filter(o => o && o.queryable !== false && o.name)
-    .map(o => ({name: o.name, label: o.label || o.name, custom: !!o.custom}));
+    .map(o => ({name: o.name, label: o.label || o.name, custom: !!o.custom, searchable: o.searchable !== false}));
   list.sort((a, b) =>
     (b.custom - a.custom) || a.label.localeCompare(b.label));
   return list;

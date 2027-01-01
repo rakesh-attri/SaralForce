@@ -257,6 +257,19 @@ export function createSfClient({getHost, getSessionId, getApiVersion, fetchImpl,
       return request(`/services/data/v${v()}/limits/`, {signal, useCache: false});
     },
 
+    // SOSL. Returns {searchRecords}.
+    search(sosl, {signal} = {}) {
+      return request(`/services/data/v${v()}/search/?q=${encodeURIComponent(sosl)}`, {signal, useCache: false, retries: 0});
+    },
+
+    // Up to 2,000 records by Id in one call (sObject Collections, POST so the
+    // Ids don't have to fit in a URL). A record that is gone or not visible
+    // comes back as null.
+    retrieve(sobject, ids, fields, {signal} = {}) {
+      return request(`/services/data/v${v()}/composite/sobjects/${encodeURIComponent(sobject)}`,
+        {method: "POST", body: {ids, fields}, signal, useCache: false, retries: 2});
+    },
+
     // sObject Collections: up to 200 records per call, in order.
     // operation: "insert" | "update" | "upsert" | "delete". Returns one
     // SaveResult per record, in input order.

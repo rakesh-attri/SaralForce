@@ -19,9 +19,14 @@ import {OmniStudioTab} from "./tabs/omnistudio.js";
 import {ApiTab} from "./tabs/api.js";
 import {ReleaseTab} from "./tabs/release.js";
 import {metadataTargetFromUrl} from "./shared/inspector-tab.js";
+import {onGoToTool} from "./shared/go-to-tool.js";
 import {sfConn} from "../inspector.js";
 
 const h = React.createElement;
+
+// The address names a tool only for the first look at the panel. The panel is
+// mounted again when you come back from the AI builders.
+let urlToolOpened = false;
 
 // Inspector tab registry: one entry per tab, in tab-bar order. `component`
 // is rendered (with optional `props`) only while its tab is active.
@@ -117,7 +122,10 @@ export function InspectorPanel() {
   // A prefill handoff from the AI Object Builder jumps straight to the
   // App Tab Manager tab (the manager consumes the payload on mount).
   React.useEffect(() => {
+    const first = !urlToolOpened;
+    urlToolOpened = true;
     if (ffHasAppTabPrefill()) setTab("apptabs");
+    else if (!first) return;
     // Metadata "Full screen" opens this tab straight on the Metadata tool.
     else if (metadataTargetFromUrl()) setTab("metadata");
     // Settings → "What can SaralForce do?" → Try it: open on that tool.
@@ -127,6 +135,15 @@ export function InspectorPanel() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // A jump from the command palette. With something to hand over, the tool is
+  // mounted afresh so it picks it up, also when it is already open.
+  React.useEffect(() => onGoToTool((id, fresh) => {
+    setTab(id);
+    if (fresh) setEpoch(n => n + 1);
+    const body = document.querySelector(".inspector-body");
+    if (body) body.scrollTop = 0;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), []);
   const tabs = INSPECTOR_TABS;
   // First visit to a tool shows its one-step tour (after the main tour).
   React.useEffect(() => {

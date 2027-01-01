@@ -24,15 +24,18 @@ export function ffOutcomeUnknown(e) {
 // the run stops there; calls already completed stay saved. Stop takes effect
 // between calls. A call whose outcome is unknown stops the run: never retried
 // (the writes are not idempotent) and nothing more is sent on a broken line.
+// spec.groups ([{operation, rows}], together spec.rows) sends rows with
+// different operations in one run: an undo updates some and deletes others.
 async function runDataImport(spec, {collections, signal, onSending, onAnswer}) {
-  const {rows, operation, externalId, allowPartial} = spec;
+  const {rows, externalId, allowPartial} = spec;
   const size = ffCollectionsChunkSize(spec.batchSize);
+  const chunks = (spec.groups || [{operation: spec.operation, rows}]).flatMap(g =>
+    Array.from({length: Math.ceil(g.rows.length / size)}, (_, i) => ({operation: g.operation, rows: g.rows.slice(i * size, (i + 1) * size)})));
   const out = {successes: [], failures: [], unknown: [], notSent: spec.blocked.slice(), stopReason: "", unknownMessage: ""};
   let at = 0;
-  while (at < rows.length) {
+  for (const {operation, rows: chunk} of chunks) {
     if (signal.aborted) { out.stopReason = "user"; break; }
-    const chunk = rows.slice(at, at + size);
-    const {send, rejected} = ffBuildCollectionsChunk(chunk, operation, externalId);
+    const {send, rejected} = ffBuildCollectionsChunk(chunk, operation, externalId, spec.related);
     const failures = rejected.map(r => ({...r, index: r.row - 2}));
     let successes = [];
     if (send.length) {
@@ -103,9 +106,12 @@ async function bulkOutcome(job, sent, results) {
 // deps: collections(operation, records, opts); bulk {create, upload, close,
 // status, poll(id, onTick), results(id, kind), cancel}; journal {save, remove,
 // adopt, release?}: what an unfinished run left behind, for when the panel is
-// closed; onFinish(run, files) once per run; remember(run, files): the result
-// to show after closing and reopening the panel.
-export function createImportRuns({collections, bulk, journal, onFinish = () => {}, remember = () => {}, settleMs = 2000}) {
+// closed; onFinish(run, files) once per run; onFiles(run, files) when result
+// files were fetched again; remember(run, files): the result to show after
+// closing and reopening the panel; undo {before(run, spec, {signal,
+// onProgress}), job(id, jobId), answered(run, successes), forget(id)}: keeps an
+// undo copy (spec.undo).
+export function createImportRuns({collections, bulk, journal, undo = null, onFinish = () => {}, onFiles = () => {}, remember = () => {}, settleMs = 2000}) {
   const state = {run: null, files: null};
   const subs = new Set();
   let stopper = null;
@@ -154,13 +160,16 @@ export function createImportRuns({collections, bulk, journal, onFinish = () => {
       // Journalled before the call: if the panel closes during it, exactly
       // these rows are the ones nobody knows about.
       onSending: send => patch({inFlight: {from: send[0].row.index + 2, to: send[send.length - 1].row.index + 2, count: send.length}}),
-      onAnswer: ({done, lastRow, successes, failures}) => patch({
-        lastRow,
-        progress: {done, total: spec.rows.length}, inFlight: null,
-        ok: state.run.ok + successes.length, failed: state.run.failed + failures.length,
-        created: state.run.created + successes.filter(s => s.created === true).length,
-        failures: state.run.failures.concat(failures).slice(0, SAMPLE)
-      })
+      onAnswer: ({done, lastRow, successes, failures}) => {
+        if (state.run.undo) undo.answered(state.run, successes);
+        patch({
+          lastRow,
+          progress: {done, total: spec.rows.length}, inFlight: null,
+          ok: state.run.ok + successes.length, failed: state.run.failed + failures.length,
+          created: state.run.created + successes.filter(s => s.created === true).length,
+          failures: state.run.failures.concat(failures).slice(0, SAMPLE)
+        });
+      }
     });
     finish({
       status: "done",
@@ -212,6 +221,14 @@ export function createImportRuns({collections, bulk, journal, onFinish = () => {
       return;
     }
     patch({job: {id: job.id, state: job.state, createdDate: job.createdDate || new Date().toISOString()}, phase: "uploading"});
+    if (state.run.undo) {
+      try {
+        await undo.job(state.run.id, job.id);
+      } catch (e) {
+        nothingImported("error", `The undo copy could not be kept: ${e.message}. ${openJobText()}`);
+        return;
+      }
+    }
     try {
       await bulk.upload(job.id, ffBuildBulkCsv(spec.rows, spec.targets, {operation: spec.operation, lineEnding: spec.lineEnding}));
     } catch (e) {
@@ -241,8 +258,31 @@ export function createImportRuns({collections, bulk, journal, onFinish = () => {
     return false;
   }
 
+  // Copies the old values first. False (and nothing was sent) when it can't.
+  async function keepUndo(spec) {
+    const phase = state.run.phase;
+    const stop = stopper = new AbortController();
+    patch({phase: "copying"});
+    try {
+      await undo.before(state.run, spec, {signal: stop.signal, onProgress: (done, total) => patch({copied: {done, total}})});
+    } catch (e) {
+      nothingImported("error", stop.signal.aborted ? "Stopped while the undo copy was being made."
+        : `The undo copy could not be made: ${e.message}. Untick "Keep an undo copy" to import without one.`);
+      return false;
+    }
+    if (stop.signal.aborted) {
+      undo.forget(state.run.id).catch(() => {});
+      nothingImported("error", "Stopped before anything was sent.");
+      return false;
+    }
+    stopper = null;
+    patch({phase, undo: true});
+    return true;
+  }
+
   // spec: {mode, operation, object, externalId, batchSize, allowPartial,
-  // lineEnding, fileName, headers, records, rows, blocked, targets}. The run
+  // lineEnding, fileName, headers, records, rows, blocked, targets, related?,
+  // undo?, groups? + undoOf? (an undo of that run)}. The run
   // keeps its own copy of the setup: the form can change meanwhile.
   // False when a run is already active.
   function start(spec) {
@@ -254,10 +294,14 @@ export function createImportRuns({collections, bulk, journal, onFinish = () => {
       status: "running", phase: spec.mode === "bulk" ? "creating" : "sending", mode: spec.mode, operation: spec.operation, object: spec.object,
       fileName: spec.fileName || "", total: spec.rows.length + spec.blocked.length, sent: spec.rows.length,
       blocked: spec.blocked.length, blockedSample: spec.blocked.slice(0, 3).map(b => ({row: b.row, message: b.message})),
-      progress: {done: 0, total: spec.rows.length}, ok: 0, failed: 0, created: 0, failures: [], inFlight: null, job: null, result: null, error: ""
+      progress: {done: 0, total: spec.rows.length}, ok: 0, failed: 0, created: 0, failures: [], inFlight: null, job: null, result: null, error: "",
+      ...(spec.undoOf ? {undoOf: spec.undoOf, undoSkipped: spec.undoSkipped || 0} : {})
     };
     patch({});
-    (spec.mode === "bulk" ? runBulk(spec) : runData(spec)).catch(e => {
+    (async () => {
+      if (undo && spec.undo && !await keepUndo(spec)) return;
+      await (spec.mode === "bulk" ? runBulk(spec) : runData(spec));
+    })().catch(e => {
       // Not expected; still never lose what is known.
       const bulkRun = state.run.mode === "bulk";
       if (bulkRun && state.run.job) patch({status: "lost", error: e.message});
@@ -331,6 +375,7 @@ export function createImportRuns({collections, bulk, journal, onFinish = () => {
       state.run = {...run, result};
       state.files = files;
       remember(state.run, files);
+      onFiles(state.run, files);
       notify();
     },
     // Clears a finished result, or stops watching a job that can't be reached.
@@ -357,30 +402,40 @@ export function ffRunSummary(run) {
     return {kind: "warn", text: `Lost contact with Bulk job ${run.job.id}`, details: [run.error,
       "The job may still be running in Salesforce: do not import the file again. Check again here, or look under Setup → Bulk Data Load Jobs."]};
   }
-  if (run.nothing || !run.result) return {kind: "error", text: `Not imported: ${run.object}${jobText}`, details: [run.error, "Nothing was imported."]};
+  const undoing = !!run.undoOf;
+  if (run.nothing || !run.result) {
+    return undoing ? {kind: "error", text: `Not undone: ${run.object}`, details: [run.error, "Nothing was changed."]}
+      : {kind: "error", text: `Not imported: ${run.object}${jobText}`, details: [run.error, "Nothing was imported."]};
+  }
 
   const r = run.result;
   const details = [];
   const interrupted = run.status === "interrupted";
   const parts = [
-    `Imported ${r.ok == null ? "(number unknown)" : num(r.ok)}/${num(r.total)}`,
+    `${undoing ? "Undone" : "Imported"} ${r.ok == null ? "(number unknown)" : num(r.ok)}/${num(r.total)}`,
     r.failed == null ? "number of failed rows unknown" : `${num(r.failed)} failed`
   ];
   if (r.unknown) parts.push(`${num(r.unknown)} outcome unknown`);
   if (r.unprocessed) parts.push(`${num(r.unprocessed)} not processed`);
   if (r.notSent) parts.push(`${num(r.notSent)} not sent`);
-  let text = (interrupted ? "Import interrupted. " : "") + `${parts[0]} — ${parts.slice(1).join(" · ")}${jobText}`;
+  let text = (interrupted ? `${undoing ? "Undo" : "Import"} interrupted. ` : "") + `${parts[0]} — ${parts.slice(1).join(" · ")}${jobText}`;
   if (r.created != null && r.ok != null) text += ` · ${num(r.created)} created, ${num(r.ok - r.created)} updated`;
 
   if (run.status === "error" && run.error) details.push(run.job ? `The Bulk job failed: ${run.error}` : run.error);
   if (run.job && run.job.state === "Aborted") details.push("The Bulk job was cancelled. Rows it had already processed stay changed.");
-  if (interrupted) {
+  if (undoing) {
+    if (interrupted) details.push("The panel was closed during the undo, which stopped it.");
+    if (r.stopReason === "user") details.push("Stopped by you.");
+    if (r.unknown) details.push(`${num(r.unknown)} record(s) were sent, but the answer never arrived.`);
+    if (run.undoSkipped) details.push(`${num(run.undoSkipped)} record(s) that changed after the import, or may have, were left as they are.`);
+    if (r.failed || r.unknown || r.notSent) details.push("Undo the import again to finish: records already put back are skipped.");
+  } else if (interrupted) {
     details.push(`The panel was closed during this Data API import${run.fileName ? ` of ${run.fileName}` : ""}, which stopped it.`);
     if (r.unknown) details.push(`${num(r.unknown)} row(s) had been sent without an answer (${rowsText(r.unknownRows).toLowerCase()} of the file). ${CHECK_FIRST}`);
   } else if (r.unknown) {
     details.push(`${num(r.unknown)} row(s) were sent, but the answer never arrived (${r.unknownMessage}). ${CHECK_FIRST} The import stopped there.`);
   }
-  if (r.stopReason === "user") details.push("Stopped by you. Rows already sent stay changed.");
+  if (r.stopReason === "user" && !undoing) details.push("Stopped by you. Rows already sent stay changed.");
   if (r.stopReason === "partial") {
     details.push("Stopped early: Allow partial success is off, so the call that had a failure was rolled back and nothing after it was sent. " +
       "Calls completed before it stay saved.");
@@ -390,9 +445,9 @@ export function ffRunSummary(run) {
       (run.blocked > run.blockedSample.length ? "; …" : ""));
   }
   const stopped = (r.notSent || 0) - (run.blocked || 0);
-  if (stopped > 0) details.push(`${num(stopped)} row(s) were not sent${interrupted ? `: everything after row ${r.lastRow} of the file` : ""}.`);
+  if (stopped > 0 && !undoing) details.push(`${num(stopped)} row(s) were not sent${interrupted ? `: everything after row ${r.lastRow} of the file` : ""}.`);
   for (const f of r.fileErrors || []) details.push(`The ${f.label} file could not be fetched (${f.message}). The count comes from the job itself.`);
-  if (r.failures && r.failures.length) details.push("First errors: " + r.failures.slice(0, 3).map(f => `row ${f.row}: ${f.message}`).join("; "));
+  if (r.failures && r.failures.length) details.push("First errors: " + r.failures.slice(0, 3).map(f => (undoing ? "" : `row ${f.row}: `) + f.message).join("; "));
   if (r.failureSample && r.failureSample.length) details.push("Failed rows: " + r.failureSample.slice(0, 2).join(" | "));
 
   const bad = interrupted || run.status === "error" || r.unknown > 0;

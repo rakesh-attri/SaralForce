@@ -132,7 +132,8 @@ const describes = {
     field("Id", "id", "Account ID"), field("Name", "string", "Account Name", {nillable: false, nameField: true}), field("Industry", "picklist", "Industry", {picklistValues: ["Manufacturing", "Energy", "Technology", "Healthcare", "Retail"].map(v => ({value: v, label: v, active: true}))}),
     field("AnnualRevenue", "currency", "Annual Revenue"), field("Phone", "phone"), field("BillingCity", "string", "Billing City"),
     field("OwnerId", "reference", "Owner ID", {referenceTo: ["User"], relationshipName: "Owner"}), field("CreatedDate", "datetime", "Created Date"),
-    field("LastModifiedDate", "datetime", "Last Modified Date"), field("Customer_Tier__c", "picklist", "Customer Tier", {picklistValues: [{value: "Gold", label: "Gold", active: true}]})
+    field("LastModifiedDate", "datetime", "Last Modified Date"), field("SystemModstamp", "datetime", "System Modstamp", {createable: false, updateable: false}),
+    field("ERP_Id__c", "string", "ERP Id", {externalId: true, unique: true, idLookup: true}), field("Customer_Tier__c", "picklist", "Customer Tier", {picklistValues: [{value: "Gold", label: "Gold", active: true}]})
   ], childRelationships: [{relationshipName: "Contacts", childSObject: "Contact", field: "AccountId"}, {relationshipName: "Opportunities", childSObject: "Opportunity", field: "AccountId"}, {relationshipName: "Histories", childSObject: "AccountHistory", field: "AccountId"}]},
   Invoice__c: {name: "Invoice__c", label: "Invoice", labelPlural: "Invoices", keyPrefix: "a01", custom: true, queryable: true, fields: [
     field("Id", "id", "Record ID"), field("Name", "string", "Invoice Number", {nameField: true, autoNumber: true}),
@@ -141,7 +142,7 @@ const describes = {
     field("Account__c", "reference", "Account", {custom: true, referenceTo: ["Account"], relationshipName: "Account__r", relationshipOrder: null})
   ]},
   User: {name: "User", label: "User", labelPlural: "Users", keyPrefix: "005", custom: false, queryable: true, fields: [
-    field("Id", "id", "User ID"), field("Name", "string", "Full Name"), field("Username", "string"), field("Email", "email"), field("Alias", "string"),
+    field("Id", "id", "User ID"), field("Name", "string", "Full Name"), field("Username", "string", "Username", {idLookup: true}), field("Email", "email"), field("Alias", "string"),
     field("IsActive", "boolean", "Active"), field("ProfileId", "reference", "Profile ID", {referenceTo: ["Profile"], relationshipName: "Profile"}),
     field("UserRoleId", "reference", "Role ID", {referenceTo: ["UserRole"], relationshipName: "UserRole"}), field("LastLoginDate", "datetime", "Last Login")
   ]}
@@ -442,6 +443,15 @@ function api(req, res, url) {
     return json(res, 400, [{errorCode: "INVALID_FIELD", message: "\nSELECT Id, Nme FROM Account LIMIT 50\n           ^\nERROR at Row:1:Column:12\nNo such column 'Nme' on entity 'Account'. If you are attempting to use a custom field, be sure to append the '__c' after the custom field name."}]);
   }
   if (/\/(query|queryAll)\/?$/.test(p)) return json(res, 200, soqlResult(url.searchParams.get("q") || "", p.includes("/tooling/")));
+  // SOSL for the command palette: names that contain the searched text.
+  if (/\/search\/?$/.test(p)) {
+    const q = url.searchParams.get("q") || "";
+    const text = ((/FIND \{(.*?)\*\}/.exec(q) || [])[1] || "").replace(/\\(.)/g, "$1").toLowerCase();
+    const searchRecords = [["Account", "001dN00000Acme1QAL", "Acme Corporation"], ["Account", "001dN00000Glob2QAL", "Globex Energy"],
+      ["Contact", "003dN00000Jane1QAL", "Jane Acme"], ["Opportunity", "006dN00000Acme9QAL", "Acme Renewal 2027"]]
+      .filter(r => q.includes(r[0] + "(") && r[2].toLowerCase().includes(text)).map(([type, Id, Name]) => ({attributes: {type}, Id, Name}));
+    return json(res, 200, {searchRecords});
+  }
   if (/\/limits\/?$/.test(p)) return json(res, 200, limitsBody());
   if (/\/sobjects\/?$/.test(p)) return json(res, 200, {encoding: "UTF-8", maxBatchSize: 200, sobjects: sobjectList});
   const describe = /\/sobjects\/([A-Za-z0-9_]+)\/describe\/?$/.exec(p);
@@ -695,6 +705,8 @@ function mockLlm(req, res) {
       ? (/separate deploy|same package/i.test(user)
         ? "You can fix this **in the same package**: Salesforce orders the types itself, so add the missing items and validate again.\n\n1. Add **InvoiceTax** (press “＋ Add it to the deploy”).\n2. Validate again.\n\nA separate first deploy is only needed if InvoiceTax fails on its own."
         : "**Root causes**\n\n1. **Missing Apex class InvoiceTax**: the LWC `invoiceCard` calls it.\n   - Fix: add it to this deploy and validate again.\n2. **User priya@demo.saralforce.dev doesn't exist**: change `siteAdmin` on **Customer_Portal1**.")
+      : /repair a flow in Flow Builder/.test(system)
+      ? "THE PLAN\nFix the loop first: it is what stops the flow on a large batch. Then add the fault path.\n\nGET AND UPDATE IN THE LOOP\n1. Before the loop, add a Get Records that gets all the contacts of these accounts at once.\n2. In the loop, replace \"Mark the contact\" with an Assignment that adds the contact to a collection variable.\n3. After the loop (After Last), add one Update Records that saves the collection.\n\nHARD-CODED OWNER ID\n1. Add a Get Records on Group where Developer Name is Renewals, and use its Id as the owner."
       : /writing the manual runbook/.test(system)
       ? JSON.stringify({steps: [
         {phase: "pre", title: "Tell finance users about the release window", detail: "Invoices can't be edited for 10 minutes while it deploys."},

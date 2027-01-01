@@ -77,10 +77,13 @@ can use your browser profile may be able to read it:
 - Release history, metadata snapshots and Org Handbooks.
 - **Sandbox backups, which can contain the records you chose to back up**, including
   personal data.
+- **Undo copies of imports**: the old values of the records an import changed and the Ids
+  of those it created, which can include personal data. The last 5 imports per org are
+  kept, for 7 days; untick **Keep an undo copy** to keep none.
 
-You can delete backups, snapshots and saved logins inside SaralForce. Removing the
-extension deletes everything it stored in the browser. Files you exported or downloaded
-stay on your device.
+You can delete backups, snapshots, undo copies and saved logins inside SaralForce.
+Removing the extension deletes everything it stored in the browser. Files you exported
+or downloaded stay on your device.
 
 ## What we do NOT do
 

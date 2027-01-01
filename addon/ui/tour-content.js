@@ -12,6 +12,7 @@ export const PANEL_TOUR = {
     tabStep("soql", "SOQL", "Write and run queries with a field explorer and history. If a query fails, AI can explain the error and suggest a fix."),
     tabStep("logs", "Debug logs", "Load debug logs for any user and get a plain-English AI summary of what happened and what went wrong."),
     {target: "[data-tour=builder-btn]", title: "AI Object Builder", body: "Describe the data you want to track in plain English, and the AI drafts a complete custom object with fields that you review and deploy.", placement: "bottom"},
+    {target: "[data-tour=palette]", title: "Jump anywhere", body: "Press Ctrl+K (⌘K on a Mac) and type a few letters to open any tool, object, record or Setup page. Paste a record Id to open that record.", placement: "bottom"},
     {target: "[data-tour=api-names]", title: "Show API names", body: "Adds field API names next to the labels on the Salesforce page behind this panel. Click again to hide them.", placement: "bottom"},
     {target: "[data-tour=help]", title: "Help is always here", body: "Replay this tour, get a quick tour of the tool you're on, or see what's new. AI features need your own API key, which you can add in Settings.", placement: "bottom"}
   ]
@@ -32,10 +33,10 @@ const TAB_TOURS = {
   soql: ["SOQL", "Type a query and suggestions appear (Tab or Enter accepts), or add fields from the explorer, then press Ctrl+Enter to run. Turn on Tooling API for setup objects, or Recycle Bin for deleted rows. Click an Id in the results to see the whole record."],
   apex: ["Run Apex", "Run anonymous Apex and read the debug log right below. Select a few lines and use Execute Highlighted to run only those. Limits shows the CPU, queries and DML the run used. Your code runs exactly as written; with Use AI on, the AI only suggests a fix when Salesforce reports an error, and you choose whether to apply it."],
   export: ["Export", "Build a query or pick an object, preview the rows, then download CSV, Excel or JSON. Bulk API handles very large exports."],
-  import: ["Import", "Drop in a CSV, map columns to fields, and validate before you run. Deletes always ask for confirmation, and result files show every success and failure."],
+  import: ["Import", "Drop in a CSV, map columns to fields, and validate before you run. A lookup can be matched by the parent's external Id (Find by). Deletes always ask for confirmation, result files show every success and failure, and Undo an import takes an insert, update or upsert back for 7 days."],
   users: ["Users", "Type to search users as you go. Inspect and assign permission sets, check why a user can see an object or field, log in as a user, or clone one with the same access. Reset, freeze and removals ask before they run."],
   access: ["Access", "Compare up to five profiles or permission sets side by side, audit who holds powerful permissions such as Modify All Data, and work your approval inbox: approve, reject or submit records."],
-  metadata: ["Metadata", "Browse Apex, triggers, pages, components, flows, validation rules and custom metadata, read their source, and ask AI to explain them. Schema shows an object's fields, relationships, field access and data quality. Use New to start an Apex class, trigger, page, LWC, Aura component, flow or validation rule from a working template (or describe it and let AI write it), edit it, ask AI for changes, then deploy. Edit opens an existing component the same way and saves it back (Apex classes and triggers: sandboxes and developer orgs only). Add items to a package.xml."],
+  metadata: ["Metadata", "Browse Apex, triggers, pages, components, flows, validation rules and custom metadata, read their source, and ask AI to explain them. Under Flows, the Flow Scanner checks every flow for common problems. Schema shows an object's fields, relationships, field access and data quality. Use New to start an Apex class, trigger, page, LWC, Aura component, flow or validation rule from a working template (or describe it and let AI write it), edit it, ask AI for changes, then deploy. Edit opens an existing component the same way and saves it back (Apex classes and triggers: sandboxes and developer orgs only). Add items to a package.xml."],
   api: ["API Explorer", "Send REST, Composite or SOAP requests to this org with your session. Pick a quick request on the left, click any API path in a response to open it, and find past requests in History."],
   logs: ["Debug logs", "Turn on logging for a user, load recent logs, and use AI Quick Analysis for a plain-English summary. Ask AI lets you ask questions about one log. Open a log and switch to ⏱ Profile to see where the time went."],
   org: ["Org info", "Storage, API limits, recent setup changes and login history at a glance, plus an optional AI hygiene check."],
@@ -69,6 +70,16 @@ export const SETTINGS_TOUR = {
 
 // Highlights per release, shown once after an update (newest first).
 export const RELEASE_NOTES = [
+  {
+    version: "2.4.9",
+    title: "What's new in SaralForce 2.4.9",
+    items: [
+      "↩ Undo an import: after an insert, update or upsert, one click puts the old values back and deletes the records it created. Records someone changed since are left alone unless you say otherwise. Kept for 7 days in this browser.",
+      "🔍 Flow Scanner (Metadata → Flows): checks every flow for queries and saves in loops, missing fault paths, hard-coded Ids, old versions and more, says how to fix each one, and ✨ writes the steps for your flow.",
+      "⌨️ Press Ctrl+K (⌘K on a Mac) in the panel to jump to any tool, object, record or Setup page.",
+      "Import lookups by external Id: match Contacts to Accounts by your ERP number instead of a Salesforce Id. Pick it under Find by in the field mapping."
+    ]
+  },
   {
     version: "2.4.8",
     title: "What's new in SaralForce 2.4.8",

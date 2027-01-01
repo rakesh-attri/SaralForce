@@ -5,7 +5,7 @@ import {toCsv, downloadText} from "../shared/csv.js";
 import {ffIsSfId, openRecordInSf} from "../shared/record-links.js";
 import {kickSfTzFetch, useSfTimeZoneTick, ffFmtRelative, fmtSfCell} from "../shared/format.js";
 import {sadTypeGlyph, sadInfoCell, FriendlyError} from "../shared/ui.js";
-import {useFfSession} from "../shared/session-state.js";
+import {ffGetSession, ffSetSession, useFfSession} from "../shared/session-state.js";
 import {ffApiPath, ffAutoApi, ffApiModeOf, ffDescribeObject} from "../shared/describe.js";
 import {RelatedPanel, HistoryPanel} from "../shared/record-nav-ui.js";
 import {isInspectorTab} from "../shared/inspector-tab.js";
@@ -592,6 +592,7 @@ function RecordsTab() {
       return null;   // best-effort — some tooling entities can't COUNT()
     }
   };
+  const totalRef = React.useRef(null); // records of the object described last
   const describe = async (objName) => {
     const obj = String(objName || "").trim();
     if (!obj) return null;
@@ -602,6 +603,7 @@ function RecordsTab() {
     setObjMeta({label: d.label || obj, custom: !!d.custom,
       fieldCount: (d.fields || []).length});
     setDescFields(d.fields || []);
+    totalRef.current = total;
     setRecordCount(total);
     setLastRefresh(Date.now());
     return d;
@@ -672,6 +674,7 @@ function RecordsTab() {
     // record's data was actually served through the Tooling API.
     setRecDetail({name: name || (String(rec.id).slice(0, 6) + "…"), updated, recordType, status,
       viaTooling: ffApiModeOf(rec.obj) === "tooling"});
+    return {obj: rec.obj, id: rec.id, total: totalRef.current, updated};
   };
 
   const loadObjectContext = async (obj) => {
@@ -681,25 +684,26 @@ function RecordsTab() {
   };
 
   // Load whatever the Salesforce page shows (record, list or nothing).
+  // Returns the record it loaded, if it was one.
   // isCancelled() stops it when the tab unmounts or a newer sync starts.
   const applyPageRec = async (rec, isCancelled) => {
     const cancelled = isCancelled();
-    if (cancelled) return;
-    if (rec && rec.obj && rec.id) { await loadRecordContext(rec); return; }
+    if (cancelled) return undefined;
+    if (rec && rec.obj && rec.id) return loadRecordContext(rec);
         if (rec && rec.id) {
           // Setup / classic pages hand over a bare record Id — look the
           // object up from its Id prefix before loading the record.
           setResolvingId(true);
           const obj = await ffResolveObjectById(rec.id);
-          if (isCancelled()) return;
-          if (obj) { await loadRecordContext({obj, id: rec.id}); return; }
+          if (isCancelled()) return undefined;
+          if (obj) return loadRecordContext({obj, id: rec.id});
           {
             setError(`Could not resolve record Id ${rec.id} to an object: ` +
               `no object in this org lists its Id prefix.`);
           }
         } else if (rec && rec.obj) {
           await loadObjectContext(rec.obj);
-          return;
+          return undefined;
         }
         // No record/list context on this page: drop any object left over
         // from an earlier page in this tab (SPA navigation keeps the panel
@@ -712,6 +716,7 @@ function RecordsTab() {
         setRecDetail(null);
         setDetail(null);
         setPageRec(null);
+        return undefined;
   };
 
   const syncSeq = React.useRef(0);
@@ -726,12 +731,16 @@ function RecordsTab() {
     try {
       // New-tab inspector boots (VIEW R/O) carry the opener page's record
       // in the URL — that tab has no content-script parent to ask.
-      let rec = fromUrl || inTab ? urlPageRec() : null;
+      // A jump from the command palette names the record or object itself.
+      const jump = fromUrl ? ffGetSession("records", "openRecord") : null;
+      if (jump) ffSetSession("records", "openRecord", null);
+      let rec = jump || (fromUrl || inTab ? urlPageRec() : null);
       if (!rec && !inTab) rec = await queryPageRec();
       const prev = pageRecRef.current;
       // A different page: close the record popup left from the old one.
       if (!fromUrl && !samePageRec(prev, rec)) setDetail(null);
-      await applyPageRec(rec, isCancelled);
+      const loaded = await applyPageRec(rec, isCancelled);
+      if (jump && jump.allFields && loaded && !isCancelled()) await openRecordModal(loaded, isCancelled);
     } catch (e) {
       if (!isCancelled()) setError(e.message);
     } finally {
@@ -795,19 +804,21 @@ function RecordsTab() {
   };
 
   // VIEW M trigger: the full-field modal for the open page record.
-  const openRecordModal = async () => {
-    if (!pageRec || !pageRec.obj || !pageRec.id) return;
+  // rec: a record loaded just now, whose state is not rendered yet.
+  const openRecordModal = async (rec = pageRec, isCancelled = () => false) => {
+    if (!rec || !rec.obj || !rec.id) return;
     setDetailLoading(true);
     setError(null);
     try {
-      const d = await ffDescribeObject(pageRec.obj);
-      const full = await fetchFullRecord(pageRec.obj, pageRec.id);
+      const d = await ffDescribeObject(rec.obj);
+      const full = await fetchFullRecord(rec.obj, rec.id);
+      if (isCancelled()) return;
       setDescFields(d.fields || []);
-      setDetail({id: pageRec.id, obj: pageRec.obj,
+      setDetail({id: rec.id, obj: rec.obj,
         rows: buildDetailRows(full, d.fields || []),
-        meta: {label: d.label || pageRec.obj, custom: !!d.custom,
-          viaTooling: ffApiModeOf(pageRec.obj) === "tooling",
-          total: recordCount, updated: (recDetail && recDetail.updated) || lastRefresh || null}});
+        meta: {label: d.label || rec.obj, custom: !!d.custom,
+          viaTooling: ffApiModeOf(rec.obj) === "tooling",
+          total: "total" in rec ? rec.total : recordCount, updated: rec.updated || (recDetail && recDetail.updated) || lastRefresh || null}});
     } catch (e) {
       setError(e.message);
     } finally {
@@ -995,7 +1006,7 @@ function RecordsTab() {
             className: "rec-obj-showall",
             disabled: ctxLoading || detailLoading,
             title: `Show all data for this ${pageRec.obj} record`,
-            onClick: openRecordModal
+            onClick: () => openRecordModal()
           }, gridSvg(), h("span", null, detailLoading ? "Loading…" : "Show All Data"),
             h("span", {className: "rec-obj-chev", "aria-hidden": "true"}, "›")))),
       h("div", {className: "rec-quick-split"},

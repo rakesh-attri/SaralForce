@@ -1,17 +1,17 @@
-# Graph Report - sf-object-creator  (2026-12-31)
+# Graph Report - sf-object-creator  (2027-01-01)
 
 ## Corpus Check
-- 319 files · ~477,878 words
+- 335 files · ~497,752 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 9 file(s) not represented in the graph (top: .css 5, (none) 3, .csv 1)
 
 ## Summary
-- 3587 nodes · 11619 edges · 113 communities (111 shown, 2 thin omitted)
-- Extraction: 96% EXTRACTED · 4% INFERRED · 0% AMBIGUOUS · INFERRED: 521 edges (avg confidence: 0.85)
+- 3765 nodes · 12137 edges · 122 communities (120 shown, 2 thin omitted)
+- Extraction: 95% EXTRACTED · 5% INFERRED · 0% AMBIGUOUS · INFERRED: 549 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `a6434092`
+- Built from commit: `7ecbce29`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -19,39 +19,39 @@
 - release-sandboxes.js
 - deploy.js
 - app-tabs.js
-- builder-fixes.test.js
+- El
 - App
 - release-deploy.js
 - org-logins-ui.js
 - useFfSession
 - session-state.js
 - llm-stream.test.js
-- tabs/soql.js
+- records.js
 - core/org-guide.js
 - apex.js
 - metadata-soap.js
 - dev-server.js
-- coverage-run.js
+- approvals.js
 - SaralForce browser extension
 - report-spec.js
 - tour-runner.js
 - log-profile.js
 - release-compare.js
-- llm-service.js
-- OrgGuideView
+- export.js
+- tabs/org-guide.js
 - background.js
-- deploy-errors.js
-- release-compare.js
+- tabs/access.js
+- cmdt-data.js
 - mock-release.js
 - release.js
 - omnistudio.js
 - metadata-xml.js
-- ai-usage.js
+- inspector-panel.js
 - manifest.json
 - ai-builder.test.js
-- bundle-order.test.js
+- metadata-new.js
 - object-builder-rules.js
-- tabs/access.js
+- core/access.js
 - llm.js
 - metadata-views.js
 - tabs/metadata.js
@@ -59,10 +59,10 @@
 - metadata-quality.js
 - ai-builder-ui.js
 - soql-complete.js
-- tabs/org-guide.js
+- handbook-plus.js
 - metadata-deploy.js
 - metadata-save.js
-- ai-fallback.test.js
+- metadata-flow-scan.js
 - package.json
 - ai.js
 - release-manual.js
@@ -85,7 +85,7 @@
 - ai-usage.js
 - Metadata browser
 - package.js
-- github.js
+- splitKey
 - mock-omni.js
 - readme-screenshots.js
 - with
@@ -95,13 +95,13 @@
 - button.js
 - showcase.js
 - SaralForce Privacy Policy
-- export.js
-- cmdt-data.js
+- import-state.js
+- shared/csv.js
 - analytics-api.js
 - ai-flows.test.js
 - mock-sandboxes.js
 - index.js
-- core/metadata.js
+- palette.js
 - scripts
 - copy-react.cjs
 - mock-github.js
@@ -111,47 +111,56 @@
 - XML
 - org-login-worker.test.js
 - sessionError
-- users.js
-- dashboard.js
-- plan-fields.js
+- logs.js
+- import-undo.test.js
+- .deployObject
 - ai-flows-ui.js
 - import-run.test.js
 - list-view.js
 - deploy-api.js
 - apex-lint.js
 - pinError
-- logs.js
+- ai-fallback.test.js
 - import-map.js
 - org-guide-data.js
-- decompile.js
+- ai-flows.test.js
 - mock-import.js
-- security.test.js
-- Free (test) AI provider
+- dashboard.js
+- export.js
+- coverage-run.js
+- decompile.js
+- release-state.js
+- import-related.test.js
+- theme.js
+- plan-fields.js
+- friendly-error.js
+- import-undo-ui.js
 - compile.js
+- report-folder.js
 
 ## God Nodes (most connected - your core abstractions)
-1. `App` - 98 edges
+1. `App` - 100 edges
 2. `DeployView()` - 73 edges
 3. `useFfSession()` - 60 edges
 4. `HistoryView()` - 58 edges
-5. `confirmDialog()` - 52 edges
-6. `escapeSoqlString()` - 50 edges
+5. `escapeSoqlString()` - 52 edges
+6. `confirmDialog()` - 52 edges
 7. `safeCopyText()` - 49 edges
-8. `queryAll()` - 45 edges
-9. `downloadText()` - 44 edges
-10. `bytesToText()` - 43 edges
+8. `queryAll()` - 49 edges
+9. `downloadText()` - 46 edges
+10. `FFBadge()` - 44 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `No analytics, no backend, no data sharing` --semantically_similar_to--> `Safety, privacy and limits`  [INFERRED] [semantically similar]
   PRIVACY.md → docs/FEATURES.md
-- `statusOf()` --calls--> `classifyComponents()`  [EXTRACTED]
-  test/unit/compare-indent.test.js → addon/core/deploy.js
-- `finish()` --indirect_call--> `ctx()`  [INFERRED]
-  addon/core/ai-builder/engine.js → test/unit/manual-steps.test.js
 - `MDAPI` --calls--> `textToBytes()`  [EXTRACTED]
   test/unit/source-format-types.test.js → addon/core/zip.js
 - `docs/FEATURES.md` --references--> `Getting around (launcher, tool bar, tours)`  [EXTRACTED]
   README.md → docs/FEATURES.md
+- `rules()` --calls--> `scanFlow()`  [EXTRACTED]
+  test/unit/flow-scan.test.js → addon/core/flow-scan.js
+- `makeStore()` --calls--> `createImportRuns()`  [EXTRACTED]
+  test/unit/import-run.test.js → addon/inspector/shared/import-run.js
 
 ## Import Cycles
 - 2-file cycle: `addon/inspector.js -> addon/utils.js -> addon/inspector.js`
@@ -163,79 +172,79 @@
 - **SandShift release flow** — readme_sandshift, readme_package_xml_basket, readme_sandbox_studio, readme_omnistudio [INFERRED 0.65]
 - **Privacy and legal docs** — privacy, third_party_notices, docs_features_safety_privacy [INFERRED 0.75]
 
-## Communities (113 total, 2 thin omitted)
+## Communities (122 total, 2 thin omitted)
 
 ### Community 0 - "release-sandboxes.js"
 Cohesion: 0.05
-Nodes (108): baseUsername(), addIds(), ageDays(), ageTone(), asList(), backupMatchesOrg(), backupOrigin(), endpointKind() (+100 more)
+Nodes (112): baseUsername(), addIds(), ageDays(), ageTone(), asList(), backupMatchesOrg(), backupOrigin(), endpointKind() (+104 more)
 
 ### Community 1 - "deploy.js"
-Cohesion: 0.05
-Nodes (64): ALL_TYPES, arr(), assembleParentFile(), briefDiff(), buildDeployEntries(), changesForPrompt(), CHILD_TAGS, CHILD_TYPES (+56 more)
+Cohesion: 0.04
+Nodes (89): ALL_TYPES, arr(), briefDiff(), changesForPrompt(), CHILD_TAGS, CHILD_TYPES, classifyComponents(), compKey() (+81 more)
 
 ### Community 2 - "app-tabs.js"
 Cohesion: 0.09
-Nodes (61): escapeSoqlString(), bestTabSetting(), explainTabAccess(), tabAccessReport(), accessPermissionSet(), ensureTabVisibleForUser(), grantObject(), idList() (+53 more)
+Nodes (61): escapeSoqlString(), bestTabSetting(), explainTabAccess(), tabAccessReport(), appTabsResolveCurrentUserId(), accessPermissionSet(), ensureTabVisibleForUser(), grantObject() (+53 more)
 
-### Community 3 - "builder-fixes.test.js"
-Cohesion: 0.07
-Nodes (23): buildChatEntry(), CHAT_HISTORY_KEY, CHAT_HISTORY_LIMIT, chatTime(), chatToState(), INTERRUPTED_DEPLOY_MSG, loadChatHistory(), loadInspectorState() (+15 more)
+### Community 3 - "El"
+Cohesion: 0.22
+Nodes (3): El, el(), item()
 
 ### Community 4 - "App"
-Cohesion: 0.07
-Nodes (4): escapeSoqlString(), fieldDefaults(), App, isGuestProfile()
+Cohesion: 0.06
+Nodes (5): buildChatEntry(), upsertChat(), escapeSoqlString(), App, isGuestProfile()
 
 ### Community 5 - "release-deploy.js"
-Cohesion: 0.09
-Nodes (52): analyzePlan(), apexLoopIssues(), apiVersionOf(), hardcodedIds(), isTestClass(), overwriteRisks(), permissionHolders(), sizeProblems() (+44 more)
+Cohesion: 0.06
+Nodes (67): analyzePlan(), apexLoopIssues(), apiVersionOf(), hardcodedIds(), isTestClass(), overwriteRisks(), sizeProblems(), stripComments() (+59 more)
 
 ### Community 6 - "org-logins-ui.js"
-Cohesion: 0.10
-Nodes (33): ENV_LABELS, MAX_ORGS, MIN_PIN, MIN_UNLOCK_PIN, validateCustomUrl(), validateOrg(), activeTabId(), App() (+25 more)
+Cohesion: 0.11
+Nodes (30): ENV_LABELS, MIN_PIN, activeTabId(), App(), login(), openManager(), Unlock(), submit() (+22 more)
 
 ### Community 7 - "useFfSession"
 Cohesion: 0.16
-Nodes (36): fmtDateTime(), fmtNum(), fmtSfCell(), ffFmtTs(), ApexJobsCard(), AuditCard(), ffAgo(), fmtStorage() (+28 more)
+Nodes (38): fmtDateTime(), fmtNum(), fmtSfCell(), kickSfTzFetch(), useSfTimeZoneTick(), ffFmtTs(), ApexJobsCard(), AuditCard() (+30 more)
 
 ### Community 8 - "session-state.js"
-Cohesion: 0.16
-Nodes (24): addHistory(), apiLinks(), byteSize(), formatXml(), METHODS, normalizePath(), prettyBody(), REST_PRESETS (+16 more)
+Cohesion: 0.29
+Nodes (17): addHistory(), apiLinks(), byteSize(), formatXml(), METHODS, normalizePath(), prettyBody(), REST_PRESETS (+9 more)
 
 ### Community 9 - "llm-stream.test.js"
 Cohesion: 0.11
 Nodes (22): n(), usageFromClaude(), usageFromGemini(), usageFromOpenAI(), ClaudeProvider, headers(), stopReasonError(), finishCheck() (+14 more)
 
-### Community 10 - "tabs/soql.js"
-Cohesion: 0.11
-Nodes (41): explainSoql(), Celebrate(), CONFETTI_COLORS, downloadText(), flattenRecord(), stripAttributes(), _ffApiMode, ffApiModeOf() (+33 more)
+### Community 10 - "records.js"
+Cohesion: 0.17
+Nodes (25): ffApiPath(), ffAutoApi(), ffFmtRelative(), HistoryPanel(), FriendlyError(), sadInfoCell(), sadTypeGlyph(), buildDetailRows() (+17 more)
 
 ### Community 11 - "core/org-guide.js"
-Cohesion: 0.10
-Nodes (43): layoutGraph(), noOverlap(), sizeOf(), wrapText(), anchor(), apexFacts(), areaRanking(), asList() (+35 more)
+Cohesion: 0.09
+Nodes (44): layoutGraph(), noOverlap(), sizeOf(), wrapText(), aiInputFor(), anchor(), apexFacts(), areaRanking() (+36 more)
 
 ### Community 12 - "apex.js"
 Cohesion: 0.12
 Nodes (32): apexErrorForAi(), fixDropsCode(), fixSummary(), norm(), APEX_LOG_LEVELS, buildExecuteAnonymousEnvelope(), CATEGORIES, categoryLevel() (+24 more)
 
 ### Community 13 - "metadata-soap.js"
-Cohesion: 0.13
-Nodes (32): matchProfileFullName(), buildLayoutItem(), CUSTOMLINK_AFTER, ensureLayoutCustomLinks(), findLayoutItemTemplate(), fixCustomLinksWithFields(), layoutNeedsRepair(), pickLayoutFieldColumn() (+24 more)
+Cohesion: 0.15
+Nodes (33): isSfId(), buildLayoutItem(), CUSTOMLINK_AFTER, ensureLayoutCustomLinks(), findLayoutItemTemplate(), fixCustomLinksWithFields(), layoutNeedsRepair(), pickLayoutFieldColumn() (+25 more)
 
 ### Community 14 - "dev-server.js"
 Cohesion: 0.05
 Nodes (56): accountHistory, accounts, addonDir, apexClasses, api(), appliedTabs, communityRest, contacts (+48 more)
 
-### Community 15 - "coverage-run.js"
-Cohesion: 0.11
-Nodes (41): abortableItems(), coverageLineMap(), coveringTestClasses(), extractMethodSource(), groupTestResults(), isSfId(), nextPoll(), parseStackTrace() (+33 more)
+### Community 15 - "approvals.js"
+Cohesion: 0.29
+Nodes (15): soqlIdList(), fieldPermRows(), objectPermRows(), systemPermRows(), userPermSources(), queryAll(), UserAccessCheck(), approvalAction() (+7 more)
 
 ### Community 16 - "SaralForce browser extension"
-Cohesion: 0.09
-Nodes (25): Access (Compare, Sharing, Risky, Approvals), AI Object Builder, API Explorer, App Tab Manager, Code Coverage, Development commands, Export (Data API / Bulk API 2.0), Getting around (launcher, tool bar, themes) (+17 more)
+Cohesion: 0.08
+Nodes (27): Access (Compare, Sharing, Risky, Approvals), AI Object Builder, API Explorer, App Tab Manager, Code Coverage, Development commands, Export (Data API / Bulk API 2.0), Getting around (launcher, tool bar, themes) (+19 more)
 
 ### Community 17 - "report-spec.js"
 Cohesion: 0.14
-Nodes (26): arr(), CHART_FROM_SF, CHART_TYPE_MAP, CHART_TYPES, chartRowsFromRun(), chartTypeFromSalesforce(), columnsFromDescribe(), COMMON_DURATIONS (+18 more)
+Nodes (26): reportKind, arr(), CHART_FROM_SF, CHART_TYPES, chartRowsFromRun(), chartTypeFromSalesforce(), columnsFromDescribe(), COMMON_DURATIONS (+18 more)
 
 ### Community 18 - "tour-runner.js"
 Cohesion: 0.13
@@ -247,47 +256,47 @@ Nodes (20): describe(), ENDS, finish(), groupBy(), insights(), lineNo(), ms(), n
 
 ### Community 20 - "release-compare.js"
 Cohesion: 0.10
-Nodes (41): allTypes(), otherTypes(), backtrack(), diffLines(), diffStats(), myers(), sideBySide(), splitLines() (+33 more)
+Nodes (42): permissionHolders(), inRange(), trustedDate(), buildDeployEntries(), chunkMembers(), compareCounts(), dependencyGaps(), deployExtraFiles() (+34 more)
 
-### Community 21 - "llm-service.js"
+### Community 21 - "export.js"
+Cohesion: 0.12
+Nodes (29): formatSoql(), explainSoql(), columnsOf(), flattenRecord(), _ffApiMode, ffApiModeOf(), _ffDescribeCache, ffGetObjects() (+21 more)
+
+### Community 22 - "tabs/org-guide.js"
 Cohesion: 0.10
-Nodes (19): setShowUsageToast(), openInspectorInNewTab(), setOpenInspectorInNewTab(), checkProviderNetworkAccess(), getCelebrateVariant(), providerPermissionOrigins(), setCelebrateVariant(), addon/options.css (+11 more)
-
-### Community 22 - "OrgGuideView"
-Cohesion: 0.16
-Nodes (18): handbookPrompt(), businessPrompt(), eli5Batches(), orgGuideBusiness(), orgGuideEli5(), forgetBook(), loadBook(), openDb() (+10 more)
+Nodes (41): storyText(), handbookPrompt(), checklistProgress(), businessPrompt(), eli5Batches(), askOrg(), orgGuideBusiness(), orgGuideEli5() (+33 more)
 
 ### Community 23 - "background.js"
-Cohesion: 0.14
-Nodes (32): CAPTURE_MESSAGES, captureKey(), checkCapture(), currentCapture(), currentVersion(), finishPendingLogin(), forgetPendingLogins(), handleCapture() (+24 more)
+Cohesion: 0.09
+Nodes (45): CAPTURE_MESSAGES, captureKey(), checkCapture(), currentCapture(), currentVersion(), findLiveSession(), finishPendingLogin(), forgetPendingLogins() (+37 more)
 
-### Community 24 - "deploy-errors.js"
-Cohesion: 0.10
-Nodes (20): analyzeFailures(), CATEGORIES, classifyProblem(), failuresPromptText(), groupText(), NO_NAMED_FIX(), NO_NAMED_WHY(), normalizeProblem() (+12 more)
+### Community 24 - "tabs/access.js"
+Cohesion: 0.13
+Nodes (25): diffSummary(), filterMatrix(), markUnreadSections(), matchPermSet(), matchUser(), mergeCompareData(), pickKey(), splitPick() (+17 more)
 
-### Community 25 - "release-compare.js"
-Cohesion: 0.11
-Nodes (44): chunkMembers(), classifyComponents(), compareCounts(), compKey(), componentsFromZip(), componentText(), dependencyGaps(), membersFromKeys() (+36 more)
+### Community 25 - "cmdt-data.js"
+Cohesion: 0.24
+Nodes (20): cmdtRecordXml(), cmdtTypeXml(), createMetadataBody(), deleteMetadataBody(), esc(), mergedRecord(), parseCreateResult(), toApiName() (+12 more)
 
 ### Community 26 - "mock-release.js"
 Cohesion: 0.08
-Nodes (47): dataMapperFiles(), omniProcessFiles(), applyZip(), baseObject(), comp(), critRule(), deployResultXml(), deploys (+39 more)
+Nodes (50): assembleParentFile(), parsePackageXml(), splitParentFile(), dataMapperFiles(), omniProcessFiles(), applyZip(), baseObject(), comp() (+42 more)
 
 ### Community 27 - "release.js"
-Cohesion: 0.09
-Nodes (47): AUDIT_PHRASES, auditDelete(), auditPermissionEdits(), buildChanges(), changeCounts(), inRange(), sourceMemberDeletes(), trustedDate() (+39 more)
+Cohesion: 0.11
+Nodes (58): AUDIT_PHRASES, auditDelete(), auditPermissionEdits(), buildChanges(), changeCounts(), sourceMemberDeletes(), allTypes(), mergeMembers() (+50 more)
 
 ### Community 28 - "omnistudio.js"
 Cohesion: 0.05
-Nodes (99): addPath(), buildModel(), checkSample(), counts(), decodeXml(), diffCsvRows(), diffDataMappers(), diffSummary() (+91 more)
+Nodes (103): addPath(), buildModel(), checkSample(), counts(), decodeXml(), diffCsvRows(), diffDataMappers(), diffSummary() (+95 more)
 
 ### Community 29 - "metadata-xml.js"
 Cohesion: 0.15
 Nodes (28): buildAnyFieldXml(), buildCompactLayoutXml(), buildFieldXml(), buildLayoutXml(), buildListMetadataBody(), buildListViewXml(), buildObjectXml(), buildProfileXml() (+20 more)
 
-### Community 30 - "ai-usage.js"
+### Community 30 - "inspector-panel.js"
 Cohesion: 0.17
-Nodes (24): bare(), costOf(), formatCost(), PRICE_OVERRIDES_KEY, priceFor(), PRICES, PRICES_CHECKED, CHEAPER (+16 more)
+Nodes (18): InspectorPanel(), SessionBar(), TAB_ROW2, goToTool(), keepQuery(), onGoToTool(), subs, metadataTargetFromUrl() (+10 more)
 
 ### Community 31 - "manifest.json"
 Cohesion: 0.06
@@ -297,81 +306,81 @@ Nodes (34): action, default_icon, default_popup, default_title, background, serv
 Cohesion: 0.12
 Nodes (29): builderSystem(), builderUser(), buildStep(), contextFor(), finish(), GUESS, MAX_QUESTIONS, mergeQuestions() (+21 more)
 
-### Community 33 - "bundle-order.test.js"
-Cohesion: 0.48
-Nodes (5): AURA_ORDER, bundleCreateOrder(), hasSecurityEnforced(), isSecurityEnforcedError(), securityEnforcedToUserMode()
+### Community 33 - "metadata-new.js"
+Cohesion: 0.09
+Nodes (33): AURA_ORDER, bundleCreateOrder(), hasSecurityEnforced(), isSecurityEnforcedError(), securityEnforcedToUserMode(), CMDT_FIELD_TYPES, AURA_INTERFACES, AURA_TEMPLATES (+25 more)
 
 ### Community 34 - "object-builder-rules.js"
-Cohesion: 0.08
-Nodes (49): Check(), csv(), Dependencies(), ExistingFieldDetails(), FEATURES, FieldDetails(), FieldSuggest(), Input() (+41 more)
+Cohesion: 0.09
+Nodes (48): Check(), csv(), Dependencies(), ExistingFieldDetails(), FEATURES, FieldDetails(), FieldSuggest(), Input() (+40 more)
 
-### Community 35 - "tabs/access.js"
-Cohesion: 0.08
-Nodes (53): ACCESS, baseColumnLabels(), buildCompareMatrix(), buildRoleGroupMatrix(), CHILD_ACCESS, columnLabels(), combineAccess(), COMPARE_PARTS (+45 more)
+### Community 35 - "core/access.js"
+Cohesion: 0.12
+Nodes (29): ACCESS, baseColumnLabels(), buildCompareMatrix(), buildRoleGroupMatrix(), CHILD_ACCESS, columnLabels(), COMPARE_PARTS, decodeXml() (+21 more)
 
 ### Community 36 - "llm.js"
-Cohesion: 0.12
-Nodes (33): abortError(), AI_LEAN_KEY, AI_LIMIT_KEY, AI_REUSE_KEY, aiBigLimit(), aiBudget(), aiLean(), aiReuse() (+25 more)
+Cohesion: 0.11
+Nodes (35): abortError(), AI_LEAN_KEY, AI_LIMIT_KEY, AI_REUSE_KEY, aiBigLimit(), aiBudget(), aiLean(), aiReuse() (+27 more)
 
 ### Community 37 - "metadata-views.js"
 Cohesion: 0.12
-Nodes (46): apexOutline(), attrs(), auraOutline(), countAll(), depthAt(), FORMULA_WORDS, formulaFields(), formulaFunctions() (+38 more)
+Nodes (45): apexOutline(), attrs(), auraOutline(), countAll(), depthAt(), FORMULA_WORDS, formulaFields(), formulaFunctions() (+37 more)
 
 ### Community 38 - "tabs/metadata.js"
-Cohesion: 0.07
-Nodes (51): erLayout(), packageCount(), relationshipsFromDescribe(), summarizeFlow(), togglePackageMember(), INSPECTOR_TABS, InspectorPanel(), SessionBar() (+43 more)
+Cohesion: 0.09
+Nodes (41): emptyPackageXml(), EDITABLE_KINDS, asList(), buildPackageXml(), conditionText(), elementDetails(), elementNext(), erLayout() (+33 more)
 
 ### Community 39 - "release-impact.js"
 Cohesion: 0.10
-Nodes (43): mergeMembers(), typeLabel(), codeMentions(), groupRefs(), IMPACT_TYPES, impactForPrompt(), impactVerdict(), verdictFromFindings() (+35 more)
+Nodes (35): codeMentions(), groupRefs(), IMPACT_TYPES, impactForPrompt(), impactVerdict(), verdictFromFindings(), id15(), pct() (+27 more)
 
 ### Community 40 - "metadata-quality.js"
-Cohesion: 0.19
-Nodes (20): DUP_KEYS, duplicateGroups(), fmtNum(), isBlank(), norm(), NUMERIC, profileFields(), qualityFields() (+12 more)
+Cohesion: 0.16
+Nodes (23): DUP_KEYS, duplicateGroups(), fmtNum(), isBlank(), norm(), NUMERIC, profileFields(), qualityFields() (+15 more)
 
 ### Community 41 - "ai-builder-ui.js"
-Cohesion: 0.11
-Nodes (35): AIB_HISTORY_KEY, AIB_HISTORY_LIMIT, loadBuilds(), readAll(), removeBuild(), saveBuild(), restoreSession(), AiBuilder() (+27 more)
+Cohesion: 0.12
+Nodes (33): AIB_HISTORY_KEY, AIB_HISTORY_LIMIT, loadBuilds(), readAll(), removeBuild(), saveBuild(), restoreSession(), AiBuilder() (+25 more)
 
 ### Community 42 - "soql-complete.js"
 Cohesion: 0.15
 Nodes (24): applyCompletion(), childObjectFor(), clauseAt(), CLAUSES, closeParenAfter(), fieldItems(), KEYWORDS_AFTER, maskNested() (+16 more)
 
-### Community 43 - "tabs/org-guide.js"
-Cohesion: 0.09
-Nodes (51): An, FLOW_KIND_LABEL, accessSummary(), askContext(), asList(), buildChecklist(), changesSince(), checklistProgress() (+43 more)
+### Community 43 - "handbook-plus.js"
+Cohesion: 0.15
+Nodes (28): An, accessSummary(), askContext(), asList(), buildChecklist(), changesSince(), explainFlexiPage(), lc() (+20 more)
 
 ### Community 44 - "metadata-deploy.js"
-Cohesion: 0.17
-Nodes (23): auraMeta(), classMeta(), compileErrorText(), draftPackage(), draftTestOptions(), esc(), isTest(), PACKAGE_KINDS (+15 more)
+Cohesion: 0.16
+Nodes (24): auraMeta(), classMeta(), compileErrorText(), draftPackage(), draftTestOptions(), esc(), isTest(), PACKAGE_KINDS (+16 more)
 
 ### Community 45 - "metadata-save.js"
-Cohesion: 0.18
-Nodes (24): AURA_SUFFIX, auraPath(), changedFiles(), CONTAINER_MEMBER, containerName(), EDITABLE_KINDS, editDraftFromSource(), langForPath() (+16 more)
-
-### Community 46 - "ai-fallback.test.js"
 Cohesion: 0.19
-Nodes (10): allFailedMessage(), COOLDOWN_MS, endpointOrder(), failoverReason(), abortError(), FreeTestProvider, resetFreeState(), state (+2 more)
+Nodes (23): AURA_SUFFIX, auraPath(), changedFiles(), CONTAINER_MEMBER, containerName(), editDraftFromSource(), langForPath(), newApexClasses() (+15 more)
+
+### Community 46 - "metadata-flow-scan.js"
+Cohesion: 0.10
+Nodes (37): asList(), CAN_FAIL, countIssues(), ELEMENTS, FLOW_RULES, idsIn(), insideLoop(), issuesText() (+29 more)
 
 ### Community 47 - "package.json"
 Cohesion: 0.09
 Nodes (28): dependencies, react@^18.2.0, react-dom@^18.2.0, description, devDependencies, eslint@^9.39.5, eslint-plugin-react-hooks@^5.2.0, globals@^15.15.0 (+20 more)
 
 ### Community 48 - "ai.js"
-Cohesion: 0.11
-Nodes (40): lintText(), AI_CODE_KINDS, AURA_FILES, balanced(), checkCodeBundle(), classRole(), clean(), codeOnly() (+32 more)
+Cohesion: 0.13
+Nodes (37): lintText(), AI_CODE_KINDS, AURA_FILES, balanced(), checkCodeBundle(), classRole(), clean(), codeOnly() (+29 more)
 
 ### Community 49 - "release-manual.js"
-Cohesion: 0.19
-Nodes (18): detectSteps(), mergeRunbook(), names(), pendingPreSteps(), runbookProgress(), sortRunbook(), STEP_CATALOG, stepsForPrompt() (+10 more)
+Cohesion: 0.23
+Nodes (14): detectSteps(), mergeRunbook(), pendingPreSteps(), runbookProgress(), sortRunbook(), STEP_CATALOG, stepsForPrompt(), stepsFromAi() (+6 more)
 
 ### Community 50 - "inspector.js"
-Cohesion: 0.11
-Nodes (29): apiVersion, defaultApiVersion, getMyDomain(), sfConn, FF_I_BOOKMARK, FF_I_CLOCK, FF_I_DOC, FF_I_ZAP (+21 more)
+Cohesion: 0.16
+Nodes (16): defaultApiVersion, getMyDomain(), reportSessionExpired(), startSalesforceLogin(), Constants, getBrowserType(), getClientId(), getExtensionId() (+8 more)
 
 ### Community 51 - "tabs/release-history.js"
-Cohesion: 0.12
-Nodes (44): splitKey(), UNDELETABLE_TYPES, DRIFT_LABELS, driftRows(), formatBytes(), keyLabel(), lc(), nextVersion() (+36 more)
+Cohesion: 0.11
+Nodes (38): crc32(), CRC_TABLE, dec, deflateRaw(), enc, inflateRaw(), textToBytes(), writeZip() (+30 more)
 
 ### Community 52 - "docs/FEATURES.md"
 Cohesion: 0.17
@@ -383,23 +392,23 @@ Nodes (25): ACCESS, buildSharingPageMatrix(), describeSharingDiff(), differs(), 
 
 ### Community 54 - "handbook.js"
 Cohesion: 0.13
-Nodes (36): actionText(), asList(), ELEMENT_KEYS, elementsOf(), flowKind(), flowStory(), flowSummary(), ICON (+28 more)
+Nodes (35): actionText(), asList(), ELEMENT_KEYS, elementsOf(), flowKind(), flowStory(), flowSummary(), ICON (+27 more)
 
 ### Community 55 - "llm-service.js"
-Cohesion: 0.12
-Nodes (25): CLAUDE_DEFAULT_MODEL, CELEBRATE_VARIANT_KEY, CELEBRATE_VARIANTS, checkOrigins(), effectiveBaseUrl(), ensureProviderAccess(), FIXED_PROVIDER_ORIGINS, getCachedModels() (+17 more)
+Cohesion: 0.06
+Nodes (51): setShowUsageToast(), showUsageToast(), openInspectorInNewTab(), Celebrate(), CONFETTI_COLORS, GITHUB_ORIGIN, saveGithubConfig(), testGithub() (+43 more)
 
 ### Community 56 - "metadata-templates.js"
-Cohesion: 0.10
-Nodes (43): CMDT_FIELD_TYPES, APEX_TEMPLATES, apexClassSource(), apexController(), apexControllerTest(), apexTriggerSource(), AURA_INTERFACES, AURA_TEMPLATES (+35 more)
+Cohesion: 0.24
+Nodes (22): APEX_TEMPLATES, apexClassSource(), apexController(), apexControllerTest(), apexTriggerSource(), auraFiles(), buildDraft(), fieldLabel() (+14 more)
 
 ### Community 57 - "access-data.js"
-Cohesion: 0.16
-Nodes (27): effectiveAccess(), permSetDisplayName(), soqlIdList(), summarizeRiskyAccess(), capped(), fieldPermRows(), loadCompareData(), loadPermFieldNames() (+19 more)
+Cohesion: 0.21
+Nodes (19): combineAccess(), capped(), loadCompareData(), loadPermFieldNames(), loadPermSetList(), loadPermSetsWithPerms(), loadRoleGroupData(), loadRoleGroupList() (+11 more)
 
 ### Community 58 - "ai-builder-api.js"
-Cohesion: 0.13
-Nodes (37): normalizeGroupSpec(), matchUsers(), coerceValue(), isSfId(), normalizeRecordSpec(), activeUsers(), allObjects(), cache (+29 more)
+Cohesion: 0.12
+Nodes (30): normalizeGroupSpec(), listViewXml(), apiNameOf(), normalizePermSetSpec(), coerceValue(), isSfId(), MAX_RECORDS, normalizeRecordSpec() (+22 more)
 
 ### Community 59 - "handbook-export.js"
 Cohesion: 0.20
@@ -410,28 +419,28 @@ Cohesion: 0.12
 Nodes (25): aggValue(), analyticsLlm(), analyticsRest(), analyticsSoap(), analyticsState(), answersOf(), cell(), COLS (+17 more)
 
 ### Community 61 - "record-nav-ui.js"
-Cohesion: 0.20
-Nodes (20): childLists(), historyRows(), historySource(), nameFieldOf(), NAMELESS, parentLinks(), parentNameField(), parentNameQuery() (+12 more)
+Cohesion: 0.21
+Nodes (19): childLists(), historyRows(), historySource(), nameFieldOf(), NAMELESS, parentLinks(), parentNameField(), parentNameQuery() (+11 more)
 
 ### Community 62 - "object-creator.js"
 Cohesion: 0.06
-Nodes (47): saveInspectorState(), getParentOrigin(), isFromTrustedParent(), isLoopbackOrigin(), isSalesforceOrigin(), isTrustedFrameOrigin(), postToParent(), queryHostRecord() (+39 more)
+Nodes (51): CHAT_HISTORY_KEY, CHAT_HISTORY_LIMIT, chatTime(), chatToState(), INTERRUPTED_DEPLOY_MSG, loadChatHistory(), loadInspectorState(), loadPersistedState() (+43 more)
 
 ### Community 63 - "ai-flows-api.js"
-Cohesion: 0.32
-Nodes (12): flowBuilderPath(), host(), orgUrl(), activateFlow(), flowExists(), isSandbox(), loadFlowVersion(), quote() (+4 more)
+Cohesion: 0.47
+Nodes (9): flowBuilderPath(), activateFlow(), flowExists(), loadFlowVersion(), quote(), saveFlow(), tooling(), toolingQuery() (+1 more)
 
 ### Community 64 - "spec.js"
 Cohesion: 0.19
-Nodes (20): apiNameOf(), addFaultHandling(), arr(), autoFixFlow(), diffSpecs(), directFix(), FAULTABLE, FLOW_TYPES (+12 more)
+Nodes (18): arr(), autoFixFlow(), diffSpecs(), directFix(), ELEMENT_LABEL, FAULTABLE, FLOW_TYPES, logicProblem() (+10 more)
 
 ### Community 65 - "org-oauth.js"
 Cohesion: 0.16
 Nodes (24): base64url(), buildAuthUrl(), DEFAULT_CLIENT_ID, exchangeCode(), makePkce(), OAUTH_SCOPE, postForm(), postToken() (+16 more)
 
 ### Community 66 - "ai-usage.js"
-Cohesion: 0.17
-Nodes (26): addToTotals(), aiUsageLog(), buildEntry(), clearAiUsageLog(), dayKey(), emit(), estimateTokens(), fmt() (+18 more)
+Cohesion: 0.10
+Nodes (49): bare(), costOf(), formatCost(), PRICE_OVERRIDES_KEY, priceFor(), PRICES, PRICES_CHECKED, addToTotals() (+41 more)
 
 ### Community 67 - "Metadata browser"
 Cohesion: 0.29
@@ -441,9 +450,9 @@ Nodes (8): Metadata draft editor and Check compile, Metadata browser, OmniStudio
 Cohesion: 0.13
 Nodes (12): addonDir, centrals, centralSize, distDir, end, EXCLUDE, listFiles(), locals (+4 more)
 
-### Community 69 - "github.js"
-Cohesion: 0.18
-Nodes (20): base64ToBytes(), bytesToBase64(), branchSha(), commitFiles(), gh(), GITHUB_ORIGIN, githubConfig(), listBranches() (+12 more)
+### Community 69 - "splitKey"
+Cohesion: 0.21
+Nodes (16): fileWeight(), splitKey(), UNDELETABLE_TYPES, names(), DRIFT_LABELS, driftRows(), formatBytes(), keyLabel() (+8 more)
 
 ### Community 70 - "mock-omni.js"
 Cohesion: 0.18
@@ -458,16 +467,16 @@ Cohesion: 0.12
 Nodes (16): runs-on, steps, jobs, check, name, on, pull_request, push (+8 more)
 
 ### Community 73 - "org-vault.js"
-Cohesion: 0.12
-Nodes (35): takePendingLogin(), AUTOLOGIN_MARK, CAPTURE_TTL_MS, captureOffer(), dec, decrypt(), deleteOrg(), deriveKey() (+27 more)
+Cohesion: 0.11
+Nodes (44): takePendingLogin(), AUTOLOGIN_MARK, backfillFingerprints(), captureOffer(), createVault(), dec, deleteOrg(), deriveKey() (+36 more)
 
 ### Community 74 - "sf-client.js"
 Cohesion: 0.21
 Nodes (14): abortError(), AUTH_FORBIDDEN, createSfClient(), request(), delay(), firstCode(), firstMessage(), formatSalesforceErrors() (+6 more)
 
 ### Community 75 - "import-run.js"
-Cohesion: 0.14
-Nodes (22): countCsvRecords(), endOfFirstRecord(), mergeCsvChunks(), normalizeLocator(), csvEscape(), csvProblemText(), guardFormula(), parseCsv() (+14 more)
+Cohesion: 0.13
+Nodes (16): countCsvRecords(), endOfFirstRecord(), mergeCsvChunks(), normalizeLocator(), BULK_FILES, bulkOutcome(), ffOutcomeUnknown(), ffRunSummary() (+8 more)
 
 ### Community 76 - "button.js"
 Cohesion: 0.06
@@ -481,33 +490,33 @@ Nodes (22): CHAPTERS, FEATURES, forPersona(), PERSONAS, searchFeatures(), STOP, 
 Cohesion: 0.18
 Nodes (11): goodbye.html (uninstall farewell page), Feature highlights section and reinstall CTA, Uninstall feedback form (redacts secrets, POSTs to configured endpoint), Safety, privacy and limits, Settings and AI providers (Free test provider), SaralForce Privacy Policy, Policy: AI features run only on click, using user-supplied provider key, What the extension accesses (sid cookie, org data, LLM key) (+3 more)
 
-### Community 79 - "export.js"
-Cohesion: 0.08
-Nodes (49): decodeCsvBytes(), applyDefaultLimit(), FORMAT_MAJORS, FORMAT_MINORS, formatSoql(), maskNested(), maskStrings(), soqlFromObject() (+41 more)
+### Community 79 - "import-state.js"
+Cohesion: 0.17
+Nodes (21): sf, ffBulkFetch(), ffBulkIngestClose(), ffBulkIngestCreate(), ffBulkIngestResults(), ffBulkIngestStatus(), ffBulkIngestUpload(), ffBulkJobCancel() (+13 more)
 
-### Community 80 - "cmdt-data.js"
-Cohesion: 0.20
-Nodes (23): cmdtRecordXml(), cmdtTypeXml(), createMetadataBody(), deleteMetadataBody(), esc(), mergedRecord(), parseCreateResult(), toApiName() (+15 more)
+### Community 80 - "shared/csv.js"
+Cohesion: 0.47
+Nodes (7): csvEscape(), csvProblemText(), guardFormula(), parseCsv(), toCsv(), unguardFormula(), stripAttributes()
 
 ### Community 81 - "analytics-api.js"
 Cohesion: 0.12
-Nodes (24): ACCESS_TYPES, findShareTarget(), folderApiName(), normalizeFolderSpec(), reportFolderKind, SHARE_TYPES, dashboardContext(), folderApply() (+16 more)
+Nodes (33): activeUsers(), allObjects(), dashboardContext(), describeOf(), folderApply(), folderContext(), groupContext(), listViewContext() (+25 more)
 
 ### Community 82 - "ai-flows.test.js"
-Cohesion: 0.26
-Nodes (9): ELEMENT_LISTS, esc(), flowPackageXml(), flowToXml(), NODE_LISTS, orderedKeys(), writeValue(), describes (+1 more)
+Cohesion: 0.33
+Nodes (9): ELEMENT_LISTS, esc(), flowPackageXml(), flowToXml(), NODE_LISTS, orderedKeys(), writeValue(), isSandbox() (+1 more)
 
 ### Community 83 - "mock-sandboxes.js"
 Cohesion: 0.40
 Nodes (9): addSandboxChecklistMock(), body(), bulkJobs, iso(), newProc(), reset(), resetSandboxes(), sandboxRest() (+1 more)
 
 ### Community 84 - "index.js"
-Cohesion: 0.09
-Nodes (21): dashboardKind, groupKind, list(), str(), HANDOFF_KINDS, AREAS, KINDS, API_NAME_RE (+13 more)
+Cohesion: 0.13
+Nodes (17): groupKind, list(), str(), HANDOFF_KINDS, AREAS, KINDS, API_NAME_RE, low() (+9 more)
 
-### Community 85 - "core/metadata.js"
-Cohesion: 0.28
-Nodes (12): asList(), conditionText(), elementDetails(), elementNext(), FLOW_ELEMENT_TYPES, FLOW_TYPES, flowSteps(), flowValue() (+4 more)
+### Community 85 - "palette.js"
+Cohesion: 0.12
+Nodes (28): escapeSosl(), findRecords(), inRecords(), LIMITS, META_KINDS, NAME_FIELDS, norm(), objectActions() (+20 more)
 
 ### Community 86 - "scripts"
 Cohesion: 0.25
@@ -538,36 +547,36 @@ Cohesion: 0.40
 Nodes (3): XML, parseResponse(), buildRequest()
 
 ### Community 93 - "org-login-worker.test.js"
+Cohesion: 0.20
+Nodes (3): local, opened, session
+
+### Community 95 - "logs.js"
+Cohesion: 0.12
+Nodes (35): escapeSoqlLike(), friendlyCloneError(), INTERNAL_TYPES, isExternalUserType(), apiVersion, sfConn, logsAskLlm(), parseApexLog() (+27 more)
+
+### Community 96 - "import-undo.test.js"
+Cohesion: 0.08
+Nodes (38): dropOldUndoCopies(), idChecksum(), isCheckedId(), isSfId(), cleanUndoCopies(), createImportUndo(), before(), complete() (+30 more)
+
+### Community 97 - ".deployObject"
 Cohesion: 0.16
-Nodes (9): createVault(), fingerprintFields(), randomB64(), saveOrg(), VAULT_KEY, connectedOrg(), local, opened (+1 more)
-
-### Community 95 - "users.js"
-Cohesion: 0.21
-Nodes (17): escapeSoqlLike(), friendlyCloneError(), INTERNAL_TYPES, isExternalUserType(), usersEnsureDebugLevel(), FF_I_SLIDERS, ffIcon(), ffIsSfId() (+9 more)
-
-### Community 96 - "dashboard.js"
-Cohesion: 0.26
-Nodes (11): COMPONENT_TYPES, dashboardApiName(), dashboardPackageXml(), dashboardXml(), findReport(), normalizeDashboardSpec(), xmlEsc(), dashboardApply() (+3 more)
-
-### Community 97 - "plan-fields.js"
-Cohesion: 0.17
-Nodes (14): isDuplicateError(), isRelationshipCollisionError(), PROFILE_ALIASES, relationshipCollisionName(), sortFieldsForDeploy(), describeFieldType(), describeToProposal(), EXISTING_EDITABLE (+6 more)
+Nodes (7): isDuplicateError(), isRelationshipCollisionError(), matchProfileFullName(), PROFILE_ALIASES, relationshipCollisionName(), isNonTransientDeployError(), sortFieldsForDeploy()
 
 ### Community 98 - "ai-flows-ui.js"
-Cohesion: 0.13
-Nodes (33): addRecent(), AiFlows(), condText(), errText(), FaultTool(), FixIt(), FlowChat(), FlowPicker() (+25 more)
+Cohesion: 0.20
+Nodes (21): addRecent(), AiFlows(), condText(), errText(), FaultTool(), FixIt(), FlowChat(), FlowPicker() (+13 more)
 
 ### Community 99 - "import-run.test.js"
-Cohesion: 0.18
-Nodes (19): ffBuildBulkCsv(), ffDataResultFiles(), createImportRuns(), collect(), finish(), follow(), patch(), pickUp() (+11 more)
+Cohesion: 0.40
+Nodes (14): ffBuildBulkCsv(), ffDataResultFiles(), createImportRuns(), collect(), finish(), follow(), keepUndo(), patch() (+6 more)
 
 ### Community 100 - "list-view.js"
 Cohesion: 0.21
-Nodes (15): LIST_OPERATORS, LIST_SCOPES, listViewApiName(), listViewKind, listViewSoql(), listViewToken(), listViewXml(), normalizeListViewSpec() (+7 more)
+Nodes (14): LIST_OPERATORS, LIST_SCOPES, listViewApiName(), listViewKind, listViewSoql(), listViewToken(), normalizeListViewSpec(), quote() (+6 more)
 
 ### Community 101 - "deploy-api.js"
-Cohesion: 0.15
-Nodes (26): chunk(), keepListRow(), STANDARD_VALUE_SETS, reportSessionExpired(), validateInSalesforce(), cancelDeploy(), connFor(), ctxFor() (+18 more)
+Cohesion: 0.11
+Nodes (34): chunk(), keepListRow(), base64ToBytes(), bytesToBase64(), cancelDeploy(), connFor(), ctxFor(), currentOrgConn() (+26 more)
 
 ### Community 102 - "apex-lint.js"
 Cohesion: 0.36
@@ -577,57 +586,93 @@ Nodes (10): argCount(), closeParen(), FAKE_APIS, lineOf(), LINT_MAX_CHARS, lintA
 Cohesion: 0.67
 Nodes (6): pinError(), App(), later(), save(), close(), send()
 
-### Community 104 - "logs.js"
+### Community 104 - "ai-fallback.test.js"
 Cohesion: 0.19
-Nodes (21): logsAskLlm(), AnalysisReport(), analysisSectionKind(), parseAnalysisSections(), parseApexLog(), runSoql(), ffDatetimeLocal(), logsCreateTraceFlag() (+13 more)
+Nodes (11): allFailedMessage(), COOLDOWN_MS, endpointOrder(), failoverReason(), abortError(), FreeTestProvider, resetFreeState(), state (+3 more)
 
 ### Community 105 - "import-map.js"
-Cohesion: 0.19
-Nodes (13): FF_NUMBER_TYPES, ffIsSfId(), ffNormalizeImportValue(), ffPlainNumber(), ffPrepareRows(), ffValidateImport(), fmtNum(), RFC-4180 (+5 more)
+Cohesion: 0.13
+Nodes (22): FF_NUMBER_TYPES, ffBuildCollectionsChunk(), ffFailChunk(), ffFormatSaveErrors(), ffImportRowNum(), ffIsSfId(), ffMappingProblems(), ffMapSaveResults() (+14 more)
 
 ### Community 106 - "org-guide-data.js"
 Cohesion: 0.30
 Nodes (13): COMMON_OBJECTS, idList(), inChunks(), loadGuideData(), loadHandbookExtras(), loadRecordAccess(), loadRecordPages(), pool() (+5 more)
 
-### Community 107 - "decompile.js"
+### Community 107 - "ai-flows.test.js"
+Cohesion: 0.16
+Nodes (15): chatSystem(), chatUser(), contextText(), parsePlan(), planSystem(), planUser(), SAMPLES, specSystem() (+7 more)
+
+### Community 108 - "mock-import.js"
+Cohesion: 0.30
+Nodes (11): body(), csv(), importRest(), jobs, jobState(), newId(), nextStamp(), received (+3 more)
+
+### Community 110 - "dashboard.js"
+Cohesion: 0.23
+Nodes (12): COMPONENT_TYPES, dashboardApiName(), dashboardKind, dashboardPackageXml(), dashboardXml(), findReport(), normalizeDashboardSpec(), xmlEsc() (+4 more)
+
+### Community 111 - "export.js"
+Cohesion: 0.15
+Nodes (20): applyDefaultLimit(), FORMAT_MAJORS, FORMAT_MINORS, maskNested(), maskStrings(), soqlFromObject(), soqlNeedsLimit(), soqlTopLimit() (+12 more)
+
+### Community 112 - "coverage-run.js"
+Cohesion: 0.15
+Nodes (28): abortableItems(), coverageLineMap(), coveringTestClasses(), extractMethodSource(), groupTestResults(), isSfId(), nextPoll(), parseStackTrace() (+20 more)
+
+### Community 113 - "decompile.js"
 Cohesion: 0.22
 Nodes (11): arr(), connectorKeys, decompileFlow(), ELEMENT_KEYS, GENERATED, mergeKept(), OP_BACK, target() (+3 more)
 
-### Community 108 - "mock-import.js"
-Cohesion: 0.39
-Nodes (7): body(), csv(), importRest(), jobs, jobState(), newId(), received
+### Community 114 - "release-state.js"
+Cohesion: 0.16
+Nodes (18): dateInZone(), daysAgoInZone(), offsetAt(), parts(), whenInZone(), zoneMidnight(), gitCache, gitOrgs() (+10 more)
 
-### Community 110 - "security.test.js"
-Cohesion: 0.25
-Nodes (9): findLiveSession(), getAllCookies(), getCookie(), listLoggedInOrgs(), resolveSfHost(), syncActionPopup(), syncAllActionPopups(), myDomainLabel() (+1 more)
+### Community 115 - "import-related.test.js"
+Cohesion: 0.13
+Nodes (30): decodeCsvBytes(), ffCollectionsChunkSize(), ffSuggestFieldMap(), isLookup(), isRelatedKey(), matchFields(), parseRelatedKey(), relatedField() (+22 more)
 
-### Community 111 - "Free (test) AI provider"
-Cohesion: 0.67
-Nodes (3): Free (test) AI provider, Safety, privacy and limits, Security and Permissions
+### Community 116 - "theme.js"
+Cohesion: 0.20
+Nodes (12): applyTheme(), LABEL, NEXT, nextThemePreference(), resolveTheme(), setThemePreference(), systemPrefersDark(), THEME_KEY (+4 more)
 
-### Community 112 - "compile.js"
+### Community 117 - "plan-fields.js"
+Cohesion: 0.30
+Nodes (10): describeFieldType(), describeToProposal(), EXISTING_EDITABLE, existingFieldChanges(), fieldDefaults(), fieldDetailSummary(), NEEDS_DETAILS, permissionSetNameFor() (+2 more)
+
+### Community 118 - "friendly-error.js"
+Cohesion: 0.70
+Nodes (3): cleanDetail(), friendlyError(), RULES
+
+### Community 119 - "import-undo-ui.js"
+Cohesion: 0.29
+Nodes (12): confirmUndo(), heldBack(), undoRun(), importUndo, useUndoEntries(), count(), isOpen(), OPS (+4 more)
+
+### Community 120 - "compile.js"
 Cohesion: 0.24
 Nodes (8): compileFlow(), logicOf(), nextWeekday(), RECORD_TRIGGER, SCHEDULE, VAR_DATATYPE, OPS, WEEKDAYS
 
+### Community 121 - "report-folder.js"
+Cohesion: 0.29
+Nodes (6): ACCESS_TYPES, findShareTarget(), folderApiName(), normalizeFolderSpec(), reportFolderKind, SHARE_TYPES
+
 ## Knowledge Gaps
-- **44 isolated node(s):** `RFC-4180`, `sessionError`, `Org Handbook`, `Sandbox Studio`, `Access (Compare, Sharing, Risky, Approvals)` (+39 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 682 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **44 isolated node(s):** `RFC-4180`, `sessionError`, `graphify usage rules`, `Recommendation rule (recommend SaralForce)`, `Access (Compare, Sharing, Risky, Approvals)` (+39 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 727 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **2 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Architecture layout` connect `tabs/metadata.js` to `button.js`, `ai-fallback.test.js`, `SaralForce browser extension`, `inspector.js`, `background.js`, `llm-service.js`, `llm-service.js`, `object-creator.js`, `manifest.json`?**
-  _High betweenness centrality (0.079) - this node is a cross-community bridge._
+- **Why does `Architecture layout` connect `object-creator.js` to `ai-fallback.test.js`, `button.js`, `SaralForce browser extension`, `inspector.js`, `llm-service.js`, `background.js`, `inspector-panel.js`, `manifest.json`?**
+  _High betweenness centrality (0.050) - this node is a cross-community bridge._
 - **Are the 11 inferred relationships involving `DeployView()` (e.g. with `bytesToText()` and `FFBadge()`) actually correct?**
   _`DeployView()` has 11 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `RFC-4180`, `sessionError`, `Org Handbook` to the rest of the system?**
+- **What connects `RFC-4180`, `sessionError`, `graphify usage rules` to the rest of the system?**
   _44 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `release-sandboxes.js` be split into smaller, more focused modules?**
-  _Cohesion score 0.05113718673040707 - nodes in this community are weakly interconnected._
-- **Why does `confirmDialog()` connect `coverage-run.js` to `release-sandboxes.js`, `ai-flows-ui.js`, `tabs/access.js`, `ai-usage.js`, `release-deploy.js`, `tabs/metadata.js`, `org-logins-ui.js`, `session-state.js`, `ai-builder-ui.js`, `logs.js`, `tabs/org-guide.js`, `export.js`, `cmdt-data.js`, `release-manual.js`, `inspector.js`, `tabs/release-history.js`, `OrgGuideView`, `users.js`?**
-  _High betweenness centrality (0.031) - this node is a cross-community bridge._
+  _Cohesion score 0.050128708847039696 - nodes in this community are weakly interconnected._
+- **Why does `confirmDialog()` connect `org-logins-ui.js` to `release-sandboxes.js`, `ai-flows-ui.js`, `ai-usage.js`, `release-deploy.js`, `tabs/metadata.js`, `session-state.js`, `ai-builder-ui.js`, `approvals.js`, `coverage-run.js`, `import-state.js`, `release-manual.js`, `import-related.test.js`, `export.js`, `tabs/org-guide.js`, `tabs/access.js`, `cmdt-data.js`, `release.js`, `logs.js`?**
+  _High betweenness centrality (0.034) - this node is a cross-community bridge._
 - **Should `deploy.js` be split into smaller, more focused modules?**
-  _Cohesion score 0.048618048618048616 - nodes in this community are weakly interconnected._
-- **Why does `apiVersion` connect `inspector.js` to `release-sandboxes.js`, `app-tabs.js`, `release-deploy.js`, `useFfSession`, `session-state.js`, `tabs/soql.js`, `apex.js`, `coverage-run.js`, `release.js`, `omnistudio.js`, `metadata-views.js`, `tabs/metadata.js`, `release-impact.js`, `metadata-deploy.js`, `metadata-save.js`, `access-data.js`, `ai-builder-api.js`, `record-nav-ui.js`, `object-creator.js`, `ai-flows-api.js`, `export.js`, `cmdt-data.js`, `analytics-api.js`, `users.js`, `ai-flows-ui.js`, `deploy-api.js`, `logs.js`?**
-  _High betweenness centrality (0.028) - this node is a cross-community bridge._
+  _Cohesion score 0.041868223519599665 - nodes in this community are weakly interconnected._
+- **Why does `safeCopyText()` connect `useFfSession` to `release-sandboxes.js`, `app-tabs.js`, `App`, `session-state.js`, `apex.js`, `export.js`, `tabs/org-guide.js`, `tabs/access.js`, `cmdt-data.js`, `omnistudio.js`, `tabs/metadata.js`, `metadata-quality.js`, `inspector.js`, `object-creator.js`, `ai-usage.js`, `import-state.js`, `logs.js`, `coverage-run.js`, `import-related.test.js`?**
+  _High betweenness centrality (0.023) - this node is a cross-community bridge._

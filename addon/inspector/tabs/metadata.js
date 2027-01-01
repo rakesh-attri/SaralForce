@@ -25,6 +25,7 @@ import {NewDialog, DraftEditor, withOriginals, fileIcon} from "./metadata-new.js
 import {CmdtDetail} from "./metadata-cmdt.js";
 import {DataQualityPanel} from "./metadata-quality.js";
 import {DETAIL_VIEWS} from "./metadata-views.js";
+import {FlowCheck, FlowScanAll, flowIssues} from "./metadata-flow-scan.js";
 import {OrgGuideView} from "./org-guide.js";
 import {openMetadataInTab, metadataTargetFromUrl, isInspectorTab} from "../shared/inspector-tab.js";
 
@@ -147,12 +148,16 @@ function SourceView({text, lang}) {
 function useAiExplain() {
   const [state, setState] = React.useState(null); // {busy} | {text} | {error}
   const [copied, setCopied] = React.useState(false);
-  const run = async (kind, name, source) => {
+  const seq = React.useRef(0); // an answer for an item left meanwhile is dropped
+  const runWith = async (ask) => {
     if (!hasValidConfig()) { setState({error: "NO_LLM_CONFIG"}); return; }
+    const mine = ++seq.current;
+    const show = s => { if (mine === seq.current) setState(s); };
     setState({busy: true});
-    try { setState({text: await explainMetadata(kind, name, source)}); }
-    catch (e) { setState({error: e.message === "NO_LLM_CONFIG" ? "NO_LLM_CONFIG" : e.message}); }
+    try { show({text: await ask()}); }
+    catch (e) { show({error: e.message === "NO_LLM_CONFIG" ? "NO_LLM_CONFIG" : e.message}); }
   };
+  const run = (kind, name, source) => runWith(() => explainMetadata(kind, name, source));
   const view = state && !(state.error === "NO_LLM_CONFIG" && hasValidConfig()) && (state.busy
     ? h("div", {className: "insp-status-info"}, "Asking the AI…")
     : state.error === "NO_LLM_CONFIG"
@@ -167,7 +172,7 @@ function useAiExplain() {
         setCopied(true);
         setTimeout(() => setCopied(false), 1200);
       }}));
-  return {run, reset: () => setState(null), busy: !!(state && state.busy), view};
+  return {run, runWith, reset: () => { seq.current++; setState(null); }, busy: !!(state && state.busy), view};
 }
 
 // ─── Flow: start card, then numbered steps with branches ────────────
@@ -212,22 +217,23 @@ function flowAiText(steps, summary) {
 }
 
 // ─── Component detail (header, overview/source, versions, explain) ───
-function ComponentDetail({kind, row, pkg, onTogglePkg, onChanged, onEdit}) {
+function ComponentDetail({kind, row, pkg, onTogglePkg, onChanged, onEdit, startView = "steps"}) {
   const View = DETAIL_VIEWS[kind.id];
   const [source, setSource] = React.useState(null);
 
   const [meta, setMeta] = React.useState(null);
   const [versions, setVersions] = React.useState(null);
   const [versionId, setVersionId] = React.useState(null);
-  const [view, setView] = React.useState(kind.meta ? "steps" : "source");
+  const [view, setView] = React.useState(kind.meta ? startView : "source");
   const [error, setError] = React.useState(null);
   const ai = useAiExplain();
+  const fixAi = useAiExplain();
   const name = kind.name(row);
   const inPkg = (pkg[kind.type] || []).includes(name);
 
   React.useEffect(() => {
     setVersionId(null);
-    setView(kind.meta ? "steps" : "source");
+    setView(kind.meta ? startView : "source");
     setVersions(null);
     ai.reset();
     if (kind.versions) kind.versions(row).then(setVersions).catch(() => {});
@@ -239,6 +245,7 @@ function ComponentDetail({kind, row, pkg, onTogglePkg, onChanged, onEdit}) {
     setSource(null);
     setMeta(null);
     setError(null);
+    fixAi.reset();
     if (View) return undefined;
     const load = kind.meta
       ? kind.meta(row, versionId).then(m => {
@@ -253,10 +260,11 @@ function ComponentDetail({kind, row, pkg, onTogglePkg, onChanged, onEdit}) {
   }, [kind.id, row.Id, versionId]);
 
   const steps = meta ? flowSteps(meta) : null;
+  const issues = React.useMemo(() => (meta ? flowIssues(meta) : null), [meta]);
   const status = row.Status || (row.Active === true ? "Active" : row.Active === false ? "Inactive" : null) ||
     (kind.id === "flows" ? (row.ActiveVersionId ? "Active" : "Inactive") : null);
   const views = kind.meta
-    ? [["steps", "Steps"], ["source", "Outline"], ["json", "Metadata JSON"]]
+    ? [["steps", "Steps"], ["check", issues ? `Check · ${issues.length || "✓"}` : "Check"], ["source", "Outline"], ["json", "Metadata JSON"]]
     : [["source", "Source"]];
 
   return h("div", {className: "sq3-card md-detail"},
@@ -314,6 +322,7 @@ function ComponentDetail({kind, row, pkg, onTogglePkg, onChanged, onEdit}) {
     !View && source == null && !error && h("div", {className: "insp-meta"}, "Loading…"),
     !View && source != null && !error && (
       view === "steps" && steps ? h(FlowStepsView, {steps})
+      : view === "check" && issues ? h(FlowCheck, {name, issues, outline: source, ai: fixAi})
       : view === "json" && meta ? h(SourceView, {text: JSON.stringify(meta, null, 2), lang: "text"})
       : source ? h(SourceView, {text: kind.meta && meta ? summarizeFlow(meta) : source, lang: kind.lang})
       : h("div", {className: "insp-meta"}, "No source available (managed or empty).")));
@@ -569,12 +578,15 @@ async function lintOverride(e, setBusy, setProgress) {
   });
 }
 
+let urlTargetUsed = false;
+
 function MetadataTab() {
   const [kindId, setKindId] = useFfSession("metadata", "kind", "apex");
   const [lists, setLists] = React.useState({});
   const [errors, setErrors] = React.useState({});
   const [filter, setFilter] = React.useState("");
   const [selId, setSelId] = React.useState(null);
+  const [flowView, setFlowView] = React.useState("steps"); // "check" when opened from the Flow Scanner
   const [pkg, setPkg] = useFfSession("metadata", "pkg", {});
   const [drafts, setDraftsState] = React.useState(() => ffLoadJson(DRAFTS_KEY, []));
   const [draftId, setDraftId] = React.useState(null);
@@ -591,7 +603,8 @@ function MetadataTab() {
 
   // Opened via "Full screen": select the kind and item named in the URL once.
   React.useEffect(() => {
-    const t = metadataTargetFromUrl();
+    const t = urlTargetUsed ? null : metadataTargetFromUrl();
+    urlTargetUsed = true;
     if (!t || (!KINDS.some(k => k.id === t.kind) && t.kind !== "schema")) return;
     setKindId(t.kind);
     if (!t.id) return;
@@ -771,6 +784,7 @@ function MetadataTab() {
   const sel = kind && !draft && rows.find(r => r.Id === selId);
   const count = packageCount(pkg);
   const onTogglePkg = (type, name) => setPkg(p => togglePackageMember(p, type, name));
+  const showItem = (r, view = "steps") => { setFlowView(view); setSelId(r.Id); setDraftId(null); };
   const pick = id => { setKindId(id); setSelId(null); setDraftId(null); setFilter(""); setDeployErr(null); };
 
   return h("div", {className: "insp-panel"},
@@ -812,6 +826,7 @@ function MetadataTab() {
                 "aria-label": `Search ${kind.label}`,
                 onChange: e => setFilter(e.target.value)
               }),
+              kind.id === "flows" && (sel || draft) && h("button", {className: "btn btn-secondary btn-sm", onClick: () => { setSelId(null); setDraftId(null); }}, "🔍 Flow Scanner"),
               kindDrafts.length > 0 && h("div", {className: "md-group-h"}, "Drafts"),
               kindDrafts.map(d => h("div", {
                 key: d.id,
@@ -842,8 +857,8 @@ function MetadataTab() {
                   role: "button",
                   tabIndex: 0,
                   title: kind.name(r),
-                  onClick: () => { setSelId(r.Id); setDraftId(null); },
-                  onKeyDown: e => { if (e.key === "Enter") { setSelId(r.Id); setDraftId(null); } }
+                  onClick: () => showItem(r),
+                  onKeyDown: e => { if (e.key === "Enter") showItem(r); }
                 },
                   h("span", {className: "md-kind-tile sm t-" + kind.tone, "aria-hidden": "true"}, kind.icon),
                   h("span", {className: "sq3-saved-tx"},
@@ -866,8 +881,10 @@ function MetadataTab() {
                   onDiscard: () => { setDrafts(drafts.filter(x => x.id !== draft.id)); setDraftId(null); setDeployErr(null); }
                 })
               : sel
-              ? (kind.id === "cmdt" ? h(CmdtDetail, {row: sel, pkg, onTogglePkg}) : h(ComponentDetail, {kind, row: sel, pkg, onTogglePkg,
+              ? (kind.id === "cmdt" ? h(CmdtDetail, {row: sel, pkg, onTogglePkg}) : h(ComponentDetail, {key: `${kind.id}:${flowView}`, kind, row: sel, pkg, onTogglePkg, startView: flowView,
                   onChanged: () => refreshKind(kind.id), onEdit: busy ? null : startEdit}))
+              : kind.id === "flows" && rows.length
+              ? h(FlowScanAll, {kind, rows, onOpen: r => showItem(r, "check")})
               : h("div", {className: "sq3-card md-placeholder"},
                   h("span", {className: "md-kind-tile lg t-" + kind.tone, "aria-hidden": "true"}, kind.icon),
                   h("div", {className: "md-placeholder-t"}, kind.label),

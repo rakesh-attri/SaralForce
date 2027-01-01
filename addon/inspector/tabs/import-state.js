@@ -5,6 +5,9 @@
 import {sf, sfConn} from "../../inspector.js";
 import {postToParent} from "../../core/messaging.js";
 import {createImportRuns} from "../shared/import-run.js";
+import {createImportUndo} from "../shared/import-undo.js";
+import {undoStore} from "../shared/import-undo-store.js";
+import {queryAll} from "../shared/query.js";
 import {ffBulkIngestCreate, ffBulkIngestUpload, ffBulkIngestClose, ffBulkIngestStatus, ffBulkIngestResults, ffBulkJobCancel, ffBulkPoll} from "../shared/bulk-api.js";
 import {ffLoadJson, ffSaveJson, ffGetSession, ffSetSession} from "../shared/session-state.js";
 
@@ -53,7 +56,36 @@ const journal = {
   }
 };
 
+// Is this run still going, here or in another Salesforce tab? Each panel holds
+// its run's lock until the run has ended.
+async function runIsLive(id) {
+  const {run} = importRuns.get();
+  if (run && run.id === id) return importRuns.active();
+  if (!globalThis.navigator || !navigator.locks) return false;
+  return (await navigator.locks.query()).held.some(l => l.name === PREFIX + id);
+}
+
+// ── Undo copies ──
+// The org's Id is the first part of the session Id: a refreshed sandbox keeps
+// its address but is another org, and its copies must not be mixed up.
+export const importUndo = createImportUndo({
+  retrieve: (object, ids, fields) => sf.retrieve(object, ids, fields),
+  query: soql => queryAll(soql),
+  store: undoStore,
+  isLive: runIsLive,
+  // One tab at a time finishes a copy; the other one is told to wait.
+  exclusive: (id, f) => (globalThis.navigator && navigator.locks
+    ? navigator.locks.request("ff_import_undo:" + id, {ifAvailable: true}, lock => (lock ? f() : undefined)) : f()),
+  async bulkJob(id) {
+    const {state} = await ffBulkIngestStatus(id);
+    const ended = ["JobComplete", "Failed", "Aborted"].includes(state);
+    return {state, success: ended ? (await ffBulkIngestResults(id, "successfulResults")) || "" : null};
+  },
+  org: () => ({id: String(sfConn.sessionId || "").split("!")[0].slice(0, 15), host: sfConn.instanceHostname || ""})
+});
+
 export const importRuns = createImportRuns({
+  undo: importUndo,
   collections: (operation, records, opts) => sf.collections(operation, records, opts),
   bulk: {
     create: ffBulkIngestCreate,
@@ -70,7 +102,12 @@ export const importRuns = createImportRuns({
     ffSetSession("import", "lastRun", run);
     ffSetSession("import", "runFiles", files);
   },
-  onFinish(run) {
+  onFiles(run, files) {
+    if (run.undo) importUndo.after(run, files).catch(() => {});
+  },
+  onFinish(run, files) {
+    if (run.undoOf) importUndo.undone(run).catch(() => {});
+    else if (run.undo) importUndo.after(run, files).catch(() => {});
     const r = run.result || {ok: 0, failed: 0};
     const entry = {objectApi: run.object, operation: run.operation, apiMode: run.mode, rows: run.total, total: run.total, ts: Date.now(),
       ok: r.ok, failed: r.failed, unknown: r.unknown || 0, notSent: run.nothing ? run.total : r.notSent || 0,
@@ -82,7 +119,7 @@ export const importRuns = createImportRuns({
 // ── Closing the panel stops a Data API run (and a Bulk upload) ──
 // Once a Bulk job runs in Salesforce the panel may be closed.
 export function importNeedsPanel(run) {
-  return !!run && run.status === "running" && (run.mode !== "bulk" || run.phase === "creating" || run.phase === "uploading");
+  return !!run && run.status === "running" && (run.mode !== "bulk" || ["copying", "creating", "uploading"].includes(run.phase));
 }
 const CLOSE_WARNING = "An import is still being sent to Salesforce. Closing SaralForce or leaving this page stops it part-way: rows already sent stay changed.\n\nClose anyway?";
 const onLeave = e => { e.preventDefault(); e.returnValue = CLOSE_WARNING; };
@@ -106,4 +143,15 @@ export function useImportRun() {
     return off;
   }, []);
   return importRuns.get();
+}
+
+// The imports of this org that can be undone, newest first.
+export function useUndoEntries() {
+  const [, force] = React.useReducer(x => x + 1, 0);
+  React.useEffect(() => {
+    const off = importUndo.subscribe(force);
+    importUndo.load();
+    return off;
+  }, []);
+  return importUndo.get();
 }

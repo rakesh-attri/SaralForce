@@ -11,6 +11,15 @@ import {
 } from "./core/org-vault.js";
 import {DEFAULT_CLIENT_ID as ORG_CLIENT_ID, renewOrgSession, singleAccessUrl} from "./core/org-oauth.js";
 
+import {cleanUndoCopies} from "./inspector/shared/import-undo.js";
+import {undoStore} from "./inspector/shared/import-undo-store.js";
+
+// Undo copies of imports hold old record values: they go after 7 days even if
+// Import is never opened again. onStartup wakes the worker with the browser.
+const dropOldUndoCopies = () => cleanUndoCopies(undoStore).catch(() => {});
+dropOldUndoCopies();
+chrome.runtime.onStartup.addListener(dropOldUndoCopies);
+
 // Id of the reusable Inspector tab. The worker sleeps between events, so it is
 // kept in storage (session where available) rather than in a variable.
 const INSPECTOR_TAB_KEY = "sfoc_inspector_tab_id";

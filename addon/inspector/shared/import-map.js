@@ -1,4 +1,5 @@
 import {toCsv} from "../../core/csv.js";
+import {expandRelated} from "./import-related.js";
 
 // Pure module (no React/DOM/chrome/session at import time) so it is
 // unit-tested with node --test. These two mirror record-links.js and
@@ -72,12 +73,15 @@ function ffNormalizeImportValue(value, type) {
   return value;
 }
 
+// The field a mapped target really sets: a related external Id sets its lookup.
+const ffSetsField = f => (f ? (f.related ? f.related.lookup : f.name) : "");
+
 // Mapping mistakes that would lose data without a word: a column mapped to a
 // field the object does not have, two columns mapped to one field, and a
 // mapped header that appears twice in the file (its columns share one value).
 // Only columns of the loaded file count. Returns messages naming the columns.
 function ffMappingProblems({headers, fieldMap, fields}) {
-  const known = new Set((fields || []).filter(f => f && f.name).map(f => f.name));
+  const known = new Map((fields || []).filter(f => f && f.name).map(f => [f.name, f]));
   const out = [];
   const byField = {};
   for (const hd of new Set(headers || [])) {
@@ -86,7 +90,8 @@ function ffMappingProblems({headers, fieldMap, fields}) {
     if (!known.has(fa)) out.push(`Column "${hd}" is mapped to "${fa}", which is not a field on this object.`);
     const times = headers.filter(x => x === hd).length;
     if (times > 1) out.push(`Header "${hd}" is used by ${times} columns in the CSV. Rename them so each has its own name.`);
-    (byField[fa] = byField[fa] || []).push(hd);
+    const sets = ffSetsField(known.get(fa)) || fa;
+    (byField[sets] = byField[sets] || []).push(hd);
   }
   for (const [fa, cols] of Object.entries(byField)) {
     if (cols.length > 1) out.push(`Columns ${cols.map(c => `"${c}"`).join(", ")} are all mapped to ${fa}. Map only one of them.`);
@@ -96,10 +101,16 @@ function ffMappingProblems({headers, fieldMap, fields}) {
 
 // CSV records → rows ready to send: {index, body, idVal, extVal, hasValue}.
 // A row whose number can't be read safely (12,5 or 1.234,56) is never sent:
-// it comes back in `blocked` as {row, index, message} instead.
-function ffPrepareRows({records, fieldMap, fields, operation, externalId, autoTrim, ignoreBlanks}) {
+// it comes back in `blocked` as {row, index, message} instead. mode: "data" or
+// "bulk" (a Bulk file has no way to clear a lookup in a related column).
+function ffPrepareRows({records, fieldMap, fields, operation, externalId, autoTrim, ignoreBlanks, mode}) {
   const typeOf = {};
-  for (const f of fields || []) if (f && f.name) typeOf[f.name] = String(f.type || "").toLowerCase();
+  const relatedOf = {};
+  for (const f of fields || []) {
+    if (!f || !f.name) continue;
+    typeOf[f.name] = String(f.type || "").toLowerCase();
+    if (f.related) relatedOf[f.name] = f.related;
+  }
   const active = Object.entries(fieldMap || {}).filter(([, fa]) => fa && fa in typeOf);
   const rows = [];
   const blocked = [];
@@ -117,7 +128,9 @@ function ffPrepareRows({records, fieldMap, fields, operation, externalId, autoTr
       if (v === "" && ignoreBlanks) continue;
       hasValue = true;
       if (v === "") {
-        body[fa] = null; // explicit blank (clears the field on update)
+        const rel = relatedOf[fa];
+        if (rel && mode === "bulk") bad.push(`${fa} is blank: Bulk API can't clear ${rel.lookup} this way. Tick Ignore blank fields or use the Data API`);
+        else body[rel ? rel.lookup : fa] = null; // explicit blank (clears the field on update)
         continue;
       }
       if (FF_NUMBER_TYPES.includes(typeOf[fa]) && v.trim() !== "" && ffPlainNumber(v) == null) {
@@ -194,7 +207,8 @@ function ffValidateImport(opts) {
   const targets = {};
   for (const [hd, fa] of Object.entries(fieldMap)) {
     if (!fa) continue;
-    (targets[fa] = targets[fa] || []).push(hd);
+    const sets = ffSetsField(fieldByName[fa]) || fa;
+    (targets[sets] = targets[sets] || []).push(hd);
   }
   for (const [fa, cols] of Object.entries(targets)) {
     if (cols.length > 1) issues.push({row: 0, field: fa, severity: "error",
@@ -226,12 +240,12 @@ function ffValidateImport(opts) {
   // ops. A field that cannot be set on create is never required (Account.Name
   // in person-account orgs). Upsert may only update existing rows, so there a
   // missing required field is a warning, not an error.
-  const isRequired = f => f.createable !== false && f.nillable === false && f.defaultedOnCreate !== true;
+  const isRequired = f => (f.related ? f.related.required : f.createable !== false && f.nillable === false && f.defaultedOnCreate !== true);
   const requiredSeverity = operation === "upsert" ? "warn" : "error";
   if (operation === "insert" || operation === "upsert") {
-    const mappedTargets = new Set(Object.values(fieldMap).filter(Boolean));
+    const mappedTargets = new Set(Object.values(fieldMap).filter(Boolean).map(fa => ffSetsField(fieldByName[fa]) || fa));
     for (const f of fields) {
-      if (!f || !f.name || f.name === "Id") continue;
+      if (!f || !f.name || f.name === "Id" || f.related) continue;
       if (isRequired(f) && !mappedTargets.has(f.name)) {
         issues.push({row: 0, field: f.name, severity: requiredSeverity,
           problem: `Required field ${f.name} is not mapped` +
@@ -325,21 +339,21 @@ function ffCollectionsChunkSize(value) {
 // sent (missing Id / external ID value) are rejected with the same messages
 // the old per-row REST code produced. Returns {send: [{row, record}], rejected:
 // [{row, message}]} where record is a field map (insert/update/upsert) or an
-// Id string (delete).
-function ffBuildCollectionsChunk(rows, operation, externalId) {
+// Id string (delete). related: see relatedTargets in import-related.js.
+function ffBuildCollectionsChunk(rows, operation, externalId, related) {
   const send = [];
   const rejected = [];
   for (const row of rows || []) {
     const fail = (message) => rejected.push({row: ffImportRowNum(row), message});
     if (operation === "insert") {
-      send.push({row, record: Object.assign({}, row.body)});
+      send.push({row, record: expandRelated(row.body, related)});
     } else if (operation === "update") {
       if (!row.idVal) { fail("Missing Id"); continue; }
-      send.push({row, record: Object.assign({}, row.body, {Id: row.idVal})});
+      send.push({row, record: Object.assign(expandRelated(row.body, related), {Id: row.idVal})});
     } else if (operation === "upsert") {
       if (!externalId) { fail("External ID field not selected"); continue; }
       if (!row.extVal) { fail(`Missing value for External ID ${externalId}`); continue; }
-      send.push({row, record: Object.assign({}, row.body, {[externalId]: row.extVal})});
+      send.push({row, record: Object.assign(expandRelated(row.body, related), {[externalId]: row.extVal})});
     } else if (operation === "delete") {
       if (!row.idVal) { fail("Missing Id"); continue; }
       send.push({row, record: row.idVal});

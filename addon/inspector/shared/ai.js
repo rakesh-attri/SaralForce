@@ -372,6 +372,19 @@ function explainMetadata(kind, name, source, {signal} = {}) {
   return askAi({system: METADATA_EXPLAIN_SYSTEM, user: `${kind}: ${name}\n\n${text}`, signal, feature: `Explain ${kind}`});
 }
 
+const FLOW_FIX_SYSTEM =
+  "You are a senior Salesforce admin helping a teammate repair a flow in Flow Builder. You get the flow's outline and the problems a " +
+  "rule-based scanner found in it. For each problem, worst first, write: the element's name, then the exact steps in Flow Builder that fix it " +
+  "in THIS flow (which element to add, move or change, what to connect, which variable or collection to use). Join problems that one change " +
+  "solves. Start with a line THE PLAN that says the best order. If a finding is probably fine in this flow, say so and why. Plain words, " +
+  "short numbered steps, no code, and never invent elements that are not in the outline.";
+
+// Steps that repair what the Flow Scanner found. Never changes anything.
+function suggestFlowFixes(name, outline, findings, {signal} = {}) {
+  return askAi({system: FLOW_FIX_SYSTEM, user: `Flow: ${name}\n\n${String(outline || "").slice(0, 12000)}\n\nProblems found:\n${String(findings || "").slice(0, 4000)}`,
+    signal, feature: "Flow Scanner fixes"});
+}
+
 const DATA_QUALITY_SYSTEM =
   "You are a Salesforce admin reviewing data quality for a teammate. From the field profile of a record sample, write " +
   "these sections in CAPITALS: OVERALL (one or two sentences), TOP PROBLEMS (most impactful first), QUICK WINS " +
@@ -605,4 +618,4 @@ function askOrg({context, history, onChunk, signal}) {
   return askAi({feature: "Org Handbook · Ask the org", messages, onChunk, signal});
 }
 
-export {askOrg, orgGuideBusiness, orgGuideEli5, suggestSoqlFix, soqlFromText, explainSoql, explainMetadata, explainDataQuality, validationRuleFromText, lwcFromText, codeFromText, reviseDraftFromText, explainTestFailure, apexAiCheck, logsAskLlm, releaseNotesFromChanges, explainDeployFailures, chatDeployFailures, runbookFromSteps, explainLogProfile, explainImpact};
+export {askOrg, orgGuideBusiness, orgGuideEli5, suggestSoqlFix, soqlFromText, explainSoql, explainMetadata, suggestFlowFixes, explainDataQuality, validationRuleFromText, lwcFromText, codeFromText, reviseDraftFromText, explainTestFailure, apexAiCheck, logsAskLlm, releaseNotesFromChanges, explainDeployFailures, chatDeployFailures, runbookFromSteps, explainLogProfile, explainImpact};
