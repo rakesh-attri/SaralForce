@@ -22,6 +22,7 @@ import {analyticsRest, analyticsSoap, analyticsLlm, analyticsState, resetAnalyti
 import {addFlowDescribes, flowsRest, flowsLlm} from "./mock-flows.js";
 import {addCommunity} from "./mock-community.js";
 import {importRest} from "./mock-import.js";
+import {eventsRest, eventObjects, eventDescribe} from "./mock-events.js";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const addonDir = path.join(root, "addon");
@@ -185,6 +186,7 @@ addOrgGuidePeople(tables);
 addSandboxChecklistMock(tables);
 addOrgGuideDescribes(describes, field);
 addFlowDescribes(describes, field);
+describes.Order_Event__e = eventDescribe(field);
 
 // Bundle files need ids so edits PATCH them in place.
 let lastMemberBody = "";
@@ -248,7 +250,7 @@ function soqlPage(q, records, offset, type) {
 
 function limitsBody() {
   const l = (Max, used) => ({Max, Remaining: Max - used});
-  return {DailyApiRequests: l(15000, 1840), DataStorageMB: l(5, 2), FileStorageMB: l(20, 7), DailyAsyncApexExecutions: l(250000, 1200), DailyBulkV2QueryJobs: l(10000, 4), SingleEmail: l(5000, 12)};
+  return {DailyApiRequests: l(15000, 1840), DataStorageMB: l(5, 2), FileStorageMB: l(20, 7), DailyAsyncApexExecutions: l(250000, 1200), DailyBulkV2QueryJobs: l(10000, 4), SingleEmail: l(5000, 12), DailyDeliveredPlatformEvents: l(25000, 310), HourlyPublishedPlatformEvents: l(250000, 42)};
 }
 
 function json(res, status, body) {
@@ -400,6 +402,7 @@ function api(req, res, url) {
     return res.end();
   }
   if (importRest(req, res, url, json)) return undefined;
+  if (eventsRest(req, res, url, json)) return undefined;
   if (/\/tooling\/runTestsAsynchronous\/?$/.test(p) && req.method === "POST") return json(res, 200, TEST_JOB);
   if (p.startsWith("/services/Soap/s/") && req.method === "POST") return mockExecuteAnonymous(req, res);
   // AI Builder: Reports & Dashboards REST, Folders REST (before the other mocks).
@@ -464,7 +467,7 @@ function api(req, res, url) {
     return json(res, 200, {searchRecords});
   }
   if (/\/limits\/?$/.test(p)) return json(res, 200, limitsBody());
-  if (/\/sobjects\/?$/.test(p)) return json(res, 200, {encoding: "UTF-8", maxBatchSize: 200, sobjects: sobjectList});
+  if (/\/sobjects\/?$/.test(p)) return json(res, 200, {encoding: "UTF-8", maxBatchSize: 200, sobjects: [...sobjectList, ...eventObjects]});
   const describe = /\/sobjects\/([A-Za-z0-9_]+)\/describe\/?$/.exec(p);
   if (describe) {
     const d = describes[describe[1]] || {name: describe[1], label: describe[1], labelPlural: describe[1] + "s", custom: describe[1].endsWith("__c"), queryable: true, fields: [field("Id", "id"), field("Name", "string", "Name", {nameField: true})]};
@@ -781,7 +784,7 @@ http.createServer((req, res) => {
   }
   if (url.pathname.startsWith("/mock-github/")) return mockGithub(req, res, url, json);
   if (url.pathname === "/mock-deploy-log") return json(res, 200, {creates: mockDeployLog, lastFieldUpdate: mockLastFieldUpdate});
-  if (url.pathname.startsWith("/services/")) return api(req, res, url);
+  if (url.pathname.startsWith("/services/") || url.pathname.startsWith("/cometd/")) return api(req, res, url);
   // GET /mock-org?production=1 turns the demo org into production (0 = back).
   if (url.pathname === "/mock-org") {
     const on = url.searchParams.get("production") === "1";

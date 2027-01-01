@@ -10,6 +10,7 @@ import {ffHasAppTabPrefill, AppTabManager} from "./tabs/app-tabs.js";
 import {UsersTab} from "./tabs/users.js";
 import {ApexTab} from "./tabs/apex.js";
 import {LogsTab} from "./tabs/logs.js";
+import {EventsTab} from "./tabs/events.js";
 import {CoverageTab} from "./tabs/coverage.js";
 import {AccessTab} from "./tabs/access.js";
 import {MetadataTab} from "./tabs/metadata.js";
@@ -39,6 +40,7 @@ export const INSPECTOR_TABS = [
   {id: "import", label: "Import", icon: "📥", component: ImportTab},
   {id: "api", label: "API Explorer", icon: "🔌", component: ApiTab},
   {id: "logs", label: "Logs", icon: "📝", component: LogsTab},
+  {id: "events", label: "Events", icon: "📡", component: EventsTab},
   {id: "users", label: "Users", icon: "👥", component: UsersTab},
   {id: "coverage", label: "Code Coverage", icon: "</>", component: CoverageTab},
   {id: "access", label: "Access", icon: "🛡️", component: AccessTab},

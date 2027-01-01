@@ -20,7 +20,7 @@ export const PERSONAS = [
 
 // Inspector tab names, for "open the … tab" when no org is known.
 export const TAB_LABELS = {records: "Records", soql: "SOQL", apex: "Run-Apex", export: "Export", import: "Import", api: "API Explorer",
-  logs: "Logs", users: "Users", coverage: "Code Coverage", access: "Access", metadata: "Metadata", org: "Org Info",
+  logs: "Logs", events: "Events", users: "Users", coverage: "Code Coverage", access: "Access", metadata: "Metadata", org: "Org Info",
   apptabs: "App Tab Manager", release: "SandShift", omni: "OmniStudio"};
 
 export const CHAPTERS = [
