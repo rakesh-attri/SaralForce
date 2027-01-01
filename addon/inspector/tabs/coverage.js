@@ -8,6 +8,7 @@ import {queryAll} from "../shared/query.js";
 import {coveringTestClasses, isSfId} from "../../core/test-run.js";
 import {confirmDialog} from "../../ui/confirm.js";
 import {orgKind} from "../shared/production.js";
+import {isLive} from "../../core/org-kind.js";
 
 const h = React.createElement;
 
@@ -105,7 +106,7 @@ function CoverageTab() {
   const runAll = async () => {
     if (running) return;
     const kind = await orgKind(); // "" = could not tell: warn as if production
-    const ok = await confirmDialog(kind && kind !== "production"
+    const ok = await confirmDialog(!isLive(kind)
       ? {title: "Run all local tests?", message: "Every local test class in this org runs, then the table reloads.",
         confirmLabel: "Run all tests"}
       : {title: "Run all tests in production?",

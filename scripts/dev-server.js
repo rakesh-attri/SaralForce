@@ -787,10 +787,12 @@ http.createServer((req, res) => {
   if (url.pathname.startsWith("/mock-github/")) return mockGithub(req, res, url, json);
   if (url.pathname === "/mock-deploy-log") return json(res, 200, {creates: mockDeployLog, lastFieldUpdate: mockLastFieldUpdate});
   if (url.pathname.startsWith("/services/") || url.pathname.startsWith("/cometd/")) return api(req, res, url);
-  // GET /mock-org?production=1 turns the demo org into production (0 = back).
+  // GET /mock-org?production=1 turns the demo org into production (trial: one
+  // with a trial end date, developer: a Developer Edition, 0 = back).
   if (url.pathname === "/mock-org") {
-    const on = url.searchParams.get("production") === "1";
-    Object.assign(tables.organization[0], {IsSandbox: !on, OrganizationType: on ? "Enterprise Edition" : "Developer Edition"});
+    const kind = url.searchParams.get("production");
+    Object.assign(tables.organization[0], {IsSandbox: !kind || kind === "0", OrganizationType: kind === "1" || kind === "trial" ? "Enterprise Edition" : "Developer Edition",
+      TrialExpirationDate: kind === "trial" ? new Date(Date.now() + 60 * 86400e3).toISOString().replace("Z", "+0000") : null});
     return json(res, 200, tables.organization[0]);
   }
   if (url.pathname === "/mock-llm/last") return json(res, 200, lastLlmRequest);

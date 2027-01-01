@@ -726,7 +726,8 @@ Sandbox manager, run from **production** (sign in to it in this browser as an ad
 - **Production orgs** — a red **Production** bar shows on every tool and the AI builders. Inserts,
   Run Apex, record edits, API Explorer writes, metadata saves, App Tab Manager changes and Object
   Builder deploys ask first; tick **Don't ask again here until I close SaralForce** to work without
-  the question. Developer and trial orgs are not treated as production. Apex classes/triggers can't
+  the question. Developer Edition orgs are not treated as production; an org with a trial
+  end date, or one SaralForce could not check, is, and the bar says so. Apex classes/triggers can't
   be created directly there (Salesforce rule).
 
 ---

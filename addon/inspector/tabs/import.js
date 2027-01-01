@@ -15,6 +15,7 @@ import {ffIcon, FF_I_CLOCK, FF_I_BOOKMARK, FF_I_DOC, FF_I_ZAP} from "../shared/i
 import {ffLoadJson, ffSaveJson, useFfSession} from "../shared/session-state.js";
 import {ffDescribeObject} from "../shared/describe.js";
 import {okInProduction, orgKind} from "../shared/production.js";
+import {isLive} from "../../core/org-kind.js";
 
 const h = React.createElement;
 
@@ -520,9 +521,9 @@ function ImportTab() {
   const confirmRun = async (spec) => {
     const host = sfConn.instanceHostname || "";
     const kind = await orgKind(); // "" = could not tell: ask, as in production
-    const isProd = !kind || kind === "production";
+    const isProd = isLive(kind);
     const what = `${fmtNum(spec.rows.length)} ${spec.object} record(s)`;
-    const where = host ? ` in ${host}${kind === "production" ? " (production)" : ""}` : "";
+    const where = host ? ` in ${host}${kind && isProd ? " (production)" : ""}` : "";
     if (needsConfirm) {
       return confirmDialog({
         title: `${opDef.label} ${what}?`,

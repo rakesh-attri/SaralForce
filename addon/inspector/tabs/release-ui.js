@@ -6,7 +6,7 @@ import {parseDataMapper, diffDataMappers} from "../../core/omni-datamapper.js";
 import {useRelease, setRelease, loadOrgs, orgByHost, setGitBranch} from "./release-state.js";
 import {listBranches} from "../shared/github.js";
 import {hasValidConfig} from "../../llm/llm-service.js";
-import {ORG_KIND_LABEL} from "../../core/org-kind.js";
+import {isLive, ORG_KIND_LABEL} from "../../core/org-kind.js";
 
 const h = React.createElement;
 
@@ -29,14 +29,14 @@ export function orgOptions(orgs, exclude, {git = false} = {}) {
     label: o.name + (o.isCurrent ? " · this org" : ""),
     sub: o.host,
     tag: o.isGit ? "Git" : ORG_KIND_LABEL[kindOf(o)],
-    tagTone: o.isGit ? "violet" : kindOf(o) === "production" ? "warn" : "ok"
+    tagTone: o.isGit ? "violet" : isLive(kindOf(o)) ? "warn" : "ok"
   }));
 }
 
 // Shown under an org picker: what kind of org it is, and its address.
 export function OrgTag({org}) {
   if (!org) return null;
-  const kind = org.isGit ? "git" : kindOf(org) === "production" ? "prod" : "sandbox";
+  const kind = org.isGit ? "git" : isLive(kindOf(org)) ? "prod" : "sandbox";
   const label = org.isGit ? "GitHub branch" : ORG_KIND_LABEL[kindOf(org)];
   const icon = {git: "🐙", sandbox: "🧪", prod: "🏭"}[kind];
   return h("div", {className: "rel-orgtag rel-orgtag-" + kind, title: org.host},
@@ -102,7 +102,7 @@ export function OrgBar({showTarget = true, sourceLabel = "Source", disabled, fix
       className: "btn btn-secondary btn-sm", disabled: st.orgsBusy || disabled, title: "Look again for orgs you're logged into",
       onClick: () => loadOrgs(true)
     }, st.orgsBusy ? "…" : "↻"),
-    showTarget && target && !target.isGit && kindOf(target) === "production" && h("div", {className: "insp-warn rel-full"}, "🏭 The target is a production org: validate first, then use Quick deploy."),
+    showTarget && target && !target.isGit && isLive(kindOf(target)) && h("div", {className: "insp-warn rel-full"}, "🏭 The target is a production org: validate first, then use Quick deploy."),
     st.orgsError && h("div", {className: "insp-error"}, "Could not list orgs: " + st.orgsError),
     showTarget && st.orgs && orgs.length < 2 && h("div", {className: "insp-hint-strip rel-full"},
       "Only this org was found. Log in to the other org (sandbox, UAT or production) in another tab of this browser, then press ↻. " +

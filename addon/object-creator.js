@@ -379,7 +379,7 @@ class App extends React.Component {
       let org = {};
       try {
         const o = await sfConn.rest(`/services/data/v${apiVersion}/query/?q=` +
-          encodeURIComponent("SELECT Id,Name,IsSandbox,InstanceName FROM Organization LIMIT 1"),
+          encodeURIComponent("SELECT Id,Name,IsSandbox,OrganizationType,InstanceName FROM Organization LIMIT 1"),
           {useCache: false});
         org = (o.records && o.records[0]) || {};
       } catch (e) { /* ignore */ }
@@ -390,6 +390,7 @@ class App extends React.Component {
         orgName: org.Name || "",
         orgId: org.Id || (me && me.organization_id) || "",
         sandbox: org.IsSandbox === true,
+        developer: /developer edition/i.test(org.OrganizationType || "") || undefined,
         instanceUrl: "https://" + (sfConn.instanceHostname || "")
       };
       postToParent({type: "sfoc-user-card", info});

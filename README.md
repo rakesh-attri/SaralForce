@@ -751,7 +751,7 @@ Picklists can also use an org **global value set**, or depend on a **controlling
   restoring, downloading and undoing do. Without a PIN, an import can be undone until the browser closes
 - **⏱️ Org Logins lock themselves** 30 minutes after the last use; choose 5 minutes to 4 hours, or browser close
 - **🟥 Production warning** — a red bar on every tool when the org is production, and a question before inserts, Run
-  Apex, record edits, API writes and metadata saves. Developer and trial orgs are no longer called production
+  Apex, record edits, API writes and metadata saves. Developer Edition orgs are no longer called production
 
 ### v2.4.9
 - **↩ Undo an import** — one click puts the old values back and deletes the records an insert, update or upsert

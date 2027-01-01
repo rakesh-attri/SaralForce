@@ -6,6 +6,7 @@ import {confirmDialog} from "../../ui/confirm.js";
 import {ffRunSummary} from "../shared/import-run.js";
 import {goToTool} from "../shared/go-to-tool.js";
 import {orgKind} from "../shared/production.js";
+import {isLive} from "../../core/org-kind.js";
 import {deletedState, restoreRun} from "../shared/undelete.js";
 import {importRuns, useImportRun} from "./import-state.js";
 
@@ -28,7 +29,7 @@ export function RestoreSelected({object, rows, hasId}) {
       const skip = ids.length - go.length;
       if (!go.length) { setState({note: "None of the selected records is in the Recycle Bin."}); return; }
       setState({});
-      const prod = await orgKind() === "production";
+      const prod = isLive(await orgKind());
       const ok = await confirmDialog({title: `Restore ${some(go.length, `${object} record`)}?`, confirmLabel: "Restore", danger: prod,
         message: `They come back from the Recycle Bin in ${sfConn.instanceHostname}${prod ? " (production)" : ""}, with the child records that were deleted along with them. Triggers that run on undelete will run.` +
           (skip ? `\n\n${some(skip)} you selected ${skip === 1 ? "is" : "are"} not in the Recycle Bin and will be skipped.` : "")});

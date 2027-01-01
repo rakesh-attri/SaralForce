@@ -10,6 +10,7 @@ import {SearchSelect} from "../shared/combo.js";
 import {EmptyState, FFBadge} from "../shared/ui.js";
 import {useFfSession} from "../shared/session-state.js";
 import {orgKind} from "../shared/production.js";
+import {isLive} from "../../core/org-kind.js";
 import {confirmDialog} from "../../ui/confirm.js";
 import {canFillGap, clearRows, resume, startWatching, stopWatching, useEvents} from "./events-state.js";
 
@@ -127,7 +128,7 @@ function PublishButton({channels, preferred}) {
     let body;
     try { body = JSON.parse(form.text); } catch (e) { setState({error: "This is not valid JSON: " + e.message}); return; }
     if (!body || typeof body !== "object" || Array.isArray(body)) { setState({error: "Enter one event as a JSON object, e.g. {\"Status__c\": \"New\"}."}); return; }
-    const prod = await orgKind() === "production";
+    const prod = isLive(await orgKind());
     if (!await confirmDialog({title: `Publish ${form.name}?`, confirmLabel: "Publish", danger: prod,
       message: `It is sent for real in ${sfConn.instanceHostname}${prod ? " (production)" : ""}. Every trigger, flow and outside system that listens to this event reacts to it, and it can't be taken back.`})) return;
     setState({busy: true});

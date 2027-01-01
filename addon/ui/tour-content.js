@@ -88,7 +88,7 @@ export const RELEASE_NOTES = [
       "🙈 Personal data stays out of AI requests: emails, phone numbers, card numbers, record Ids, your org's address and secrets are replaced by placeholders, and put back in the answer on your computer. Names and free text can't be recognised, so they are still sent. Switch: Settings → AI usage & cost → Hide personal data.",
       "🔒 The records in sandbox backups and undo copies are now encrypted with your Org Logins PIN. Backing up and importing never ask for it; restoring, downloading and undoing do. No PIN yet? Undo works until the browser closes, and the first backup asks you to set one.",
       "⏱️ Org Logins lock themselves 30 minutes after the last use. Choose another time in Settings → Org Logins.",
-      "🟥 A red bar shows when you work in production, and SaralForce asks before inserts, Run Apex, record edits, API writes and metadata saves there. Developer and trial orgs are not called production."
+      "🟥 A red bar shows when you work in production, and SaralForce asks before inserts, Run Apex, record edits, API writes and metadata saves there. Developer Edition orgs are not called production."
     ]
   },
   {

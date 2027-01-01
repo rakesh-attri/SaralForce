@@ -1,11 +1,15 @@
 // What kind of org this is, from its Organization record. Developer Edition
-// and trial orgs also have IsSandbox = false, but nobody's business runs in
-// them, so they are never called production. Pure, unit-tested.
+// orgs also have IsSandbox = false, but are not production. Pure, unit-tested.
 export const ORG_KIND_FIELDS = "IsSandbox, OrganizationType, TrialExpirationDate";
 export const ORG_KIND_LABEL = {production: "Production", sandbox: "Sandbox", developer: "Developer org", trial: "Trial org"};
 
+// Should changes be treated as live? A trial end date doesn't prove that nobody
+// works in the org (companies have it on orgs they use), and not knowing ("")
+// proves nothing either: both count. Only a sandbox or Developer Edition doesn't.
+export const isLive = kind => kind !== "sandbox" && kind !== "developer";
+
 // → "production" | "sandbox" | "developer" | "trial", or "" when the record
-// does not say (callers then treat it like production).
+// does not say. See isLive for what that means.
 export function orgKindOf(org, now = Date.now()) {
   if (!org || typeof org.IsSandbox !== "boolean") return "";
   if (org.IsSandbox) return "sandbox";
