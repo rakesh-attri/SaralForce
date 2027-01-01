@@ -1,6 +1,6 @@
 # SaralForce Privacy Policy
 
-Effective: 31 December 2026
+Effective: 1 January 2027
 
 SaralForce is a browser extension for Salesforce administrators and developers. It runs
 in your browser: there are no SaralForce accounts, no analytics and no tracking. It is
@@ -28,8 +28,10 @@ choose to save it.
   stored.
 - **Org names, usernames and login addresses** are stored readable, so the list can be
   shown while locked.
-- After you unlock, the key stays in memory until you lock Org Logins or the browser
-  closes.
+- After you unlock, the key stays in memory until you lock Org Logins, until it has not
+  been used for 30 minutes (you can change this), or until the browser closes.
+- The same PIN protects sandbox backups and undo copies, described below. A forgotten PIN
+  can't be recovered: resetting it makes the encrypted data unreadable for good.
 - To offer **Save login?**, a password you type on a Salesforce login page is held in
   memory only, for up to 5 minutes.
 - Saved logins are used only on Salesforce sign-in pages and services. A backup file you
@@ -45,6 +47,13 @@ field names, queries, error messages, debug log excerpts, Apex code, data qualit
 summaries or metadata summaries. **Debug logs and error messages can contain record data
 or personal data**, so check that your organization allows this before you use AI
 features.
+
+**Hide personal data** (on by default, and always on for Free (test)) replaces email
+addresses, phone numbers, card numbers, record Ids, your org's Salesforce address, and
+passwords and tokens it recognises with placeholders such as `[EMAIL_1]` before a request
+is sent. The real values are put back in the answer in your browser. **Names, addresses and
+other free text can't be recognised reliably and are still sent**, and a value in an unusual
+format can be missed. **? → AI usage** shows exactly what was sent.
 
 It goes to the provider you choose in Settings, with the API key you enter:
 
@@ -67,19 +76,31 @@ you name and, when you ask it to, sends metadata, commits and pull requests to i
 
 ## What is stored, and where
 
-Everything is stored in this browser on your device. Only Org Logins passwords and
-refresh tokens are encrypted by SaralForce. The rest is **not encrypted**, so anyone who
-can use your browser profile may be able to read it:
+Everything is stored in this browser on your device.
+
+**Encrypted by SaralForce:**
+
+- Org Logins passwords and refresh tokens.
+- **Sandbox backups: the records you chose to back up**, which can include personal data.
+  They need your PIN to be restored or downloaded; without a PIN no record data is backed
+  up.
+- **Undo copies of imports: the old and new values of the records an import changed**, which
+  can include personal data. With a PIN they are kept for 7 days (the last 5 imports per
+  org). Without one, the values can be opened only until the browser closes. Untick **Keep
+  an undo copy** to keep none.
+
+Backups and undo copies made by version 2.4.9 or earlier were not encrypted. They are
+encrypted once you have a PIN and have unlocked it; until then they stay as they were, and
+undo copies are deleted after 7 days.
+
+**Not encrypted**, so anyone who can use your browser profile may be able to read it:
 
 - AI settings and API keys, the GitHub token, and access tokens from Connect with
   Salesforce.
 - Preferences, query and request history, AI chats, saved drafts and AI usage totals.
-- Release history, metadata snapshots and Org Handbooks.
-- **Sandbox backups, which can contain the records you chose to back up**, including
-  personal data.
-- **Undo copies of imports**: the old values of the records an import changed and the Ids
-  of those it created, which can include personal data. The last 5 imports per org are
-  kept, for 7 days; untick **Keep an undo copy** to keep none.
+- Release history, metadata snapshots (also those in a sandbox backup) and Org Handbooks.
+- What a backup or undo copy is about: object and field names, file names, times, counts
+  and record Ids.
 
 You can delete backups, snapshots, undo copies and saved logins inside SaralForce.
 Removing the extension deletes everything it stored in the browser. Files you exported

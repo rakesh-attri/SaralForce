@@ -85,7 +85,10 @@ test("without a PIN an undo copy is encrypted too, and moves to the PIN when one
     const kept = async () => run(async () => (await (await import("/inspector/shared/import-undo-store.js")).undoStore.list())[0].sessionOnly);
     for (let i = 0; i < 40 && await kept(); i++) await page.waitForTimeout(250);
     assert.equal(await kept(), false);
+    // A PIN set while the import still runs: its entry is written once more with the old mark.
+    await run(async () => { const {undoStore} = await import("/inspector/shared/import-undo-store.js"); await undoStore.put({...(await undoStore.list())[0], sessionOnly: true}); });
     await page.evaluate(() => chrome.storage.session.remove("sfoc_data_session_key")); // as if the browser had been closed
+    await run(async () => { const U = await import("/inspector/shared/import-undo.js"); await U.cleanUndoCopies((await import("/inspector/shared/import-undo-store.js")).undoStore, Date.now(), {browserRestarted: true}); });
     assert.deepEqual(await run(async () => (await import("/inspector/shared/import-undo-store.js")).undoStore.rows("n", "before")), [["003000000000001", "x"]]);
   } finally { await ext.close(); }
 });

@@ -91,7 +91,9 @@ export function surplusCopies(entries, now = Date.now()) {
 export async function cleanUndoCopies(store, now = Date.now(), {browserRestarted = false} = {}) {
   const all = await store.list();
   const gone = new Set(surplusCopies(all, now));
-  if (browserRestarted) for (const e of all) if (e.sessionOnly) gone.add(e.id);
+  // The mark can be out of date (a PIN was set while the import ran), so the
+  // rows themselves decide.
+  if (browserRestarted) for (const e of all) if (e.sessionOnly && await store.needsOldSession(e.id)) gone.add(e.id);
   for (const id of gone) await store.remove(id);
 }
 

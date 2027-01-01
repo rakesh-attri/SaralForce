@@ -64,8 +64,10 @@ export function useOrgKind() {
   React.useEffect(() => {
     const update = () => setKind(knownOrgKind());
     listeners.add(update);
-    orgKind().then(update);
-    return () => { listeners.delete(update); };
+    const ask = () => orgKind().then(update);
+    ask();
+    window.addEventListener("sfoc-session-renewed", ask); // logged in again
+    return () => { listeners.delete(update); window.removeEventListener("sfoc-session-renewed", ask); };
   }, []);
   return kind;
 }

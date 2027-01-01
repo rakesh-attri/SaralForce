@@ -66,6 +66,9 @@ export const undoStore = {
   // Their Ids only: never needs the PIN.
   ids: async (id, kind) => (await partsOf(id, kind)).flatMap(p => p.ids || p.rows.map(r => r[0])),
 
+  // Does reading this copy need a key that was only in memory?
+  needsOldSession: async id => (await partsOf(id, "before")).some(p => p.sealed && isSessionKid(p.sealed.kid)),
+
   // ── for lock-old-copies.js ──
   async valueKeys() {
     const out = [];

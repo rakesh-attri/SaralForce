@@ -192,3 +192,15 @@ test("the result of an undo names what was left alone", () => {
   const run = {status: "done", undoOf: "x", undoSkipped: 2, object: "Account", result: {ok: 1, failed: 0, unknown: 0, notSent: 0, total: 1}};
   assert.match(ffRunSummary(run).details.join(" "), /2 record\(s\) that changed after the import, or may have, were left/);
 });
+
+test("after a browser restart only copies nobody can open any more are removed", async () => {
+  const now = Date.now();
+  const entries = [{id: "gone", sessionOnly: true}, {id: "pin", sessionOnly: false}, {id: "pin-set-meanwhile", sessionOnly: true}]
+    .map(e => ({...e, org: "1", startedAt: now}));
+  const removed = [];
+  const store = {list: async () => entries, remove: async id => { removed.push(id); }, needsOldSession: async id => id === "gone"};
+  await cleanUndoCopies(store, now);
+  assert.deepEqual(removed, []);
+  await cleanUndoCopies(store, now, {browserRestarted: true});
+  assert.deepEqual(removed, ["gone"]);
+});

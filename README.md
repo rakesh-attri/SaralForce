@@ -571,6 +571,8 @@ Details → [docs/FEATURES.md#17-sandshift-release-center-%EF%B8%8F-](docs/FEATU
   chart, which features and models use the most, and tips to spend less. Token savers: automatic
   prompt caching, reuse of identical answers, **Lean mode**, and a heads-up with the cost before
   big requests. Set your own price per model if you have a discount.
+- **Hide personal data** (on by default): emails, phone numbers, Ids, org addresses and secrets are
+  replaced by placeholders before anything goes to an AI provider. Names and free text are not recognised.
 - **What can SaralForce do?**: the **Explore features** page of Settings, by role (Admin, Developer,
   Release manager, Business analyst) with an **I want to…** search; each feature opens a screenshot
   that highlights the control each how-to step talks about, plus **Try it in your org ↗**.
@@ -590,12 +592,17 @@ Details → [docs/FEATURES.md#18-settings--ai-providers](docs/FEATURES.md#18-set
   only when you press ✨, and then only what that feature needs (your text plus schema, log
   excerpts, errors or metadata summaries). Free (test) uses public third-party services.
 - **Kept in your browser**: AI keys and the GitHub token in extension storage; SandShift history,
-  snapshots and Sandbox Studio backups (which can hold record data) in IndexedDB until you delete them.
+  snapshots and Sandbox Studio backups in IndexedDB until you delete them. Record data in backups and
+  undo copies is **encrypted with your Org Logins PIN**, which locks itself after 30 minutes.
+- **Production is marked**: a red bar on every tool, and a question before inserts, Run Apex, record
+  edits, API writes and metadata saves.
 - **Confirmations** before destructive or account-level actions; **AI never acts on its own**:
   every result is shown first.
 - **Managed package items** are read-only; **your Salesforce permissions apply**; Apex classes and
   triggers can't be created directly in production (Salesforce rule).
 - **Quick "can I…?" answers**: a question-by-question list of what SaralForce can do and where.
+
+<img src="docs/screenshots/production-warning.png" alt="Run Apex in a production org: a red Production bar and a question before the code runs" width="720">
 
 Details → [docs/FEATURES.md#19-safety-privacy-and-limits](docs/FEATURES.md#19-safety-privacy-and-limits) ·
 [Quick "can I…?" answers](docs/FEATURES.md#20-quick-can-i-answers)
@@ -709,6 +716,16 @@ Picklists can also use an org **global value set**, or depend on a **controlling
 **history tracking** and **help text**.
 
 ## What's New
+
+### v2.5.0
+- **🙈 Personal data stays out of AI requests** — emails, phone numbers, card numbers, record Ids, your org's address
+  and secrets become placeholders such as `[EMAIL_1]`, and the real values are put back in the answer on your
+  computer. On by default; names and free text can't be recognised and are still sent
+- **🔒 Backups and undo copies are encrypted** with your Org Logins PIN — backing up and importing never ask for it,
+  restoring, downloading and undoing do. Without a PIN, an import can be undone until the browser closes
+- **⏱️ Org Logins lock themselves** 30 minutes after the last use; choose 5 minutes to 4 hours, or browser close
+- **🟥 Production warning** — a red bar on every tool when the org is production, and a question before inserts, Run
+  Apex, record edits, API writes and metadata saves. Developer and trial orgs are no longer called production
 
 ### v2.4.9
 - **↩ Undo an import** — one click puts the old values back and deletes the records an insert, update or upsert
@@ -1256,6 +1273,9 @@ npm run copy-react
 # Lint and unit tests
 npm run lint
 npm test
+
+# Browser tests against the mock org (Edge; BROWSER_CHANNEL=chrome for Chrome)
+npm run test:e2e
 
 # Preview the panel against a mock org
 npm run dev
