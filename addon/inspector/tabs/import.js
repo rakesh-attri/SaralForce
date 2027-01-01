@@ -519,9 +519,10 @@ function ImportTab() {
   // must never run a delete. Updates to production are confirmed too.
   const confirmRun = async (spec) => {
     const host = sfConn.instanceHostname || "";
-    const isProd = await orgKind() === "production";
+    const kind = await orgKind(); // "" = could not tell: ask, as in production
+    const isProd = !kind || kind === "production";
     const what = `${fmtNum(spec.rows.length)} ${spec.object} record(s)`;
-    const where = host ? ` in ${host}${isProd ? " (production)" : ""}` : "";
+    const where = host ? ` in ${host}${kind === "production" ? " (production)" : ""}` : "";
     if (needsConfirm) {
       return confirmDialog({
         title: `${opDef.label} ${what}?`,
@@ -535,8 +536,9 @@ function ImportTab() {
     }
     if (isProd && operation !== "insert") {
       return confirmDialog({
-        title: `${opDef.label} in production?`,
+        title: kind ? `${opDef.label} in production?` : `${opDef.label} ${what}?`,
         message: `This will ${opDef.label.toLowerCase()} ${what}${where}. ` +
+          (kind ? "" : "SaralForce could not check whether this is a production org. ") +
           (spec.undo ? "The old values are copied first, so you can undo it afterwards."
             : `No undo copy is kept${keepUndo ? ` (more than ${fmtNum(UNDO_LIMITS[operation])} rows)` : ""}: this can't be undone.`),
         confirmLabel: opDef.label, danger: true
