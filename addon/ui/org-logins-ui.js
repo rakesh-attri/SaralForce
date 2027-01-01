@@ -197,7 +197,7 @@ export function OrgLoginsManager({onClose = null} = {}) {
   async function reset() {
     const ok = await typedConfirm({title: "Reset Org Logins?", word: "RESET", confirmLabel: "Reset",
       message: "Without the PIN the saved passwords cannot be read. This deletes all saved logins so you can set a new PIN.\n\n" +
-        "Record data encrypted with this PIN (sandbox backups, import undo copies) can't be opened any more either, unless you later restore an Org Logins backup that was made with this PIN."});
+        "Record data encrypted with this PIN (sandbox backups, import undo copies) can't be opened any more either, unless you later restore an Org Logins backup that was exported with this PIN from SaralForce 2.5.0 or later. Older backups don't contain the key. If you may remember the PIN later, cancel and use Export backup in Settings first."});
     if (ok) apply(await sendOrgLogins("orgVaultReset"));
   }
 

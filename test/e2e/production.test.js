@@ -35,6 +35,19 @@ test("an insert in production asks; Cancel sends nothing", async () => {
   assert.equal((await org.json("/services/mock-import")).records, 1);
 });
 
+test("an update asks too when the org can't be checked", async () => {
+  const c = await org.context();
+  await c.route(u => /IsSandbox.*FROM.*Organization/i.test(decodeURIComponent(u.href)),
+    r => r.fulfill({status: 400, contentType: "application/json", body: JSON.stringify([{errorCode: "INVALID_FIELD", message: "x"}])}));
+  const page = await org.open("import", {context: c});
+  await loadCsv(page, "Account", "Id,Name\n001000000000001AAA,X", {operation: "update"});
+  const before = (await org.json("/services/mock-import")).records;
+  await byId(page, "dm-import-run").click();
+  await dialog(page).getByText(/could not check whether this is a production org/).waitFor();
+  await dialog(page).getByRole("button", {name: "Cancel"}).click();
+  assert.equal((await org.json("/services/mock-import")).records, before);
+});
+
 test("Run Apex asks each time, until told not to ask again", async () => {
   const page = await org.open("apex");
   const code = page.getByPlaceholder(/Enter Apex Code/);

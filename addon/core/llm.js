@@ -53,9 +53,14 @@ function abortError() {
 // pass system + user. onChunk(fullTextSoFar) streams when the provider can.
 // feature names the call in the AI usage log (tokens, time, input, output).
 // fresh: skip the reused answer and always ask the AI again.
-// data: the answer is used by the app (JSON, code), not read by a person; see
-// unmask in ai-mask.js.
-export async function askAi({system, user, messages, onChunk, signal, provider: providerOverride, feature, fresh = false, data = false} = {}) {
+export async function askAi(request) {
+  const {text, mask} = await send(request);
+  return mask ? mask.unmask(text) : text;
+}
+
+// → {text: the answer as it came, mask: what puts the hidden values back (null
+// when nothing is hidden)}
+async function send({system, user, messages, onChunk, signal, provider: providerOverride, feature, fresh = false} = {}) {
   const config = getSavedConfig();
   if (!config || !hasValidConfig()) throw new Error(NO_LLM_CONFIG);
   let list = messages ? messages.map(m => ({...m})) : [];
@@ -71,14 +76,11 @@ export async function askAi({system, user, messages, onChunk, signal, provider: 
   if (aiLean() && !providerOverride) instruct(LEAN_NOTE);
   // From here on `list` is what leaves this computer, and what the usage log
   // shows; answers are kept as they came and made readable per request.
-  let readable = t => t;
-  let readablePart = t => t;
+  let mask = null;
   if (aiMasks(config.provider)) {
-    const mask = createMask();
+    mask = createMask();
     list = mask.messages(list);
     if (mask.count) instruct(MASK_NOTE);
-    readable = t => mask.unmask(t, {secrets: data});
-    readablePart = mask.unmaskPartial;
   }
   if (signal && signal.aborted) throw abortError();
   const provider = providerOverride || getLLMProvider(config.provider);
@@ -86,8 +88,8 @@ export async function askAi({system, user, messages, onChunk, signal, provider: 
   const saved = key && aiReuse() && !fresh ? answers.get(key) : null;
   if (saved && Date.now() - saved.at < REUSE_MS) {
     recordAiCall({feature, provider: saved.provider, model: config.model, messages: list, reply: saved.text, ms: 0, reused: true});
-    if (onChunk) onChunk(readable(saved.text));
-    return readable(saved.text);
+    if (onChunk) onChunk(mask ? mask.unmask(saved.text) : saved.text);
+    return {text: saved.text, mask};
   }
   const limit = aiBigLimit();
   if (bigGuard && limit > 0 && !providerOverride) {
@@ -102,7 +104,7 @@ export async function askAi({system, user, messages, onChunk, signal, provider: 
     ms: Date.now() - started, ...extra
   });
   const call = provider.sendMessage(list, config.apiKey, config.model,
-    onChunk ? (t) => { streamed = t; onChunk(readablePart(t)); } : null, config.baseUrl,
+    onChunk ? (t) => { streamed = t; onChunk(mask ? mask.unmaskPartial(t) : t); } : null, config.baseUrl,
     {signal, onUsage: (u) => { if (u) usage = u; }});
   let raw;
   try {
@@ -125,34 +127,34 @@ export async function askAi({system, user, messages, onChunk, signal, provider: 
     answers.set(key, {text, at: Date.now(), provider: provider.name || config.provider});
     if (answers.size > 60) answers.delete(answers.keys().next().value);
   }
-  return readable(text);
+  return {text, mask};
 }
 
 // Like askAi but returns a parsed JSON object. When the reply is not valid
 // JSON (or validate(obj) returns an error string), asks once more with the
 // problem spelled out before giving up.
 export async function askAiJson({system, user, validate, signal, provider, feature, fresh = false} = {}) {
-  const first = await askAi({system, user, signal, provider, feature, fresh, data: true});
-  let parsed = parseJSONFromText(first);
+  const parse = ({text, mask}) => { const o = parseJSONFromText(text); return o && mask ? mask.unmaskData(o) : o; };
+  const first = await send({system, user, signal, provider, feature, fresh});
+  let parsed = parse(first);
   let problem = parsed ? (validate ? validate(parsed) : null) : "The reply was not valid JSON.";
   if (!problem) return parsed;
 
-  const retry = await askAi({
+  const retry = await send({
     messages: [
       ...(system ? [{role: "system", content: system}] : []),
       {role: "user", content: String(user || "")},
-      {role: "assistant", content: first},
+      {role: "assistant", content: first.mask ? first.mask.unmask(first.text, {secrets: true}) : first.text},
       {role: "user", content: `${problem} Reply again with ONLY the JSON object, no other text.`}
     ],
     signal,
     provider,
-    data: true,
     feature: `${feature || "AI request"} · retry`
   });
-  parsed = parseJSONFromText(retry);
+  parsed = parse(retry);
   problem = parsed ? (validate ? validate(parsed) : null) : "The reply was not valid JSON.";
   if (problem) {
-    throw new Error("The AI did not return a usable answer (" + problem + "). Raw reply: " + retry.slice(0, 300));
+    throw new Error("The AI did not return a usable answer (" + problem + "). Raw reply: " + retry.text.slice(0, 300));
   }
   return parsed;
 }

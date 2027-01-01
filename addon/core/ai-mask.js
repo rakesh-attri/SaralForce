@@ -97,8 +97,18 @@ export function createMask() {
 
   // secrets: also put back what gives access (only for results the app itself
   // uses, such as changed code: a placeholder left in there would break it).
+  // For JSON use unmaskData.
   function unmask(text, {secrets = false} = {}) {
     return String(text == null ? "" : text).replace(TOKEN, t => (byToken.has(t) && (secrets || !t.startsWith("[SECRET")) ? byToken.get(t) : t));
+  }
+
+  // The same for a parsed answer: into its strings, after parsing. In the raw
+  // JSON a value with a backslash would be read as an escape.
+  function unmaskData(value) {
+    if (typeof value === "string") return unmask(value, {secrets: true});
+    if (Array.isArray(value)) return value.map(unmaskData);
+    if (!value || typeof value !== "object") return value;
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [unmask(k, {secrets: true}), unmaskData(v)]));
   }
 
   return {
@@ -107,7 +117,7 @@ export function createMask() {
       taken = new Set(list.flatMap(m => String(m.content || "").match(TOKEN) || []));
       return list.map(m => ({...m, content: mask(m.content)}));
     },
-    mask, unmask,
+    mask, unmask, unmaskData,
     // For text that is still arriving.
     unmaskPartial: text => unmask(String(text || "").replace(HALF_TOKEN, "")),
     get count() { return byToken.size; }

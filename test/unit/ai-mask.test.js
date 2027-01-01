@@ -1,5 +1,6 @@
 import {test, beforeEach} from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import {createMask} from "../../addon/core/ai-mask.js";
 import {askAi, askAiJson, clearReusedAnswers} from "../../addon/core/llm.js";
 import {aiUsageLog, clearAiUsageLog} from "../../addon/core/ai-usage.js";
@@ -101,6 +102,31 @@ test("structured answers come back complete, secrets included, and a retry is ma
   const r = await askAiJson({system: "s", user: "password = 'hunter22' a@b.co", provider: p});
   assert.equal(r.code, "x = 'hunter22'; // a@b.co");
   assert.ok(!JSON.stringify(p.sent).match(/hunter22|a@b\.co/));
+});
+
+test("a hidden value with a backslash comes back exactly as it was, also after a retry", async () => {
+  const code = String.raw`c.password = 'ab\\tcd99'; c.key = "x";`;
+  let n = 0;
+  const p = {name: "P", sendMessage: async list => {
+    assert.ok(!JSON.stringify(list).includes("cd99"));
+    const body = list.find(m => m.role === "user").content;
+    return ++n === 1 ? "no json here " + body : JSON.stringify({files: {"a.cls": body}, list: [body]});
+  }};
+  const r = await askAiJson({user: code, provider: p});
+  assert.equal(n, 2);
+  assert.deepEqual(r, {files: {"a.cls": code}, list: [code]});
+});
+
+test("every kind of org address in the manifest is hidden, public sites are not", () => {
+  const manifest = JSON.parse(fs.readFileSync(new URL("../../addon/manifest.json", import.meta.url), "utf8"));
+  const hosts = [...manifest.host_permissions, ...manifest.content_scripts.flatMap(c => c.matches)].map(m => m.replace(/^https:\/\/|\/\*$/g, ""));
+  for (const h of new Set(hosts)) {
+    if (!h.startsWith("*.")) continue; // login and test
+    const host = h === "*.salesforce.com" ? "acme--uat.sandbox.my.salesforce.com" : "acme--uat" + h.slice(1);
+    assert.ok(!masked(`see https://${host}/x`).includes("acme"), host);
+  }
+  for (const h of ["acme.my.site.com", "acme--c.documentforce.com", "usa123.salesforce.com", "acme.secure.force.com"]) assert.equal(masked(h), "[ORG_1]", h);
+  for (const h of ["developer.force.com", "www.salesforce.com", "help.salesforce.com", "login.salesforce.mil", "mysite.com", "notforce.com"]) assert.equal(masked(h), h);
 });
 
 test("it can be switched off, except for the public Free (test) services", async () => {
