@@ -10,6 +10,7 @@ import {bytesToText} from "../../core/zip.js";
 import {getEffectiveTimeZone} from "../../sf-time.js";
 import {kickSfTzFetch} from "../shared/format.js";
 import {whenInZone, daysAgoInZone, zoneMidnight, dateInZone} from "../../core/zone-date.js";
+import {ORG_KIND_LABEL} from "../../core/org-kind.js";
 
 const ORGS_KEY = "sfoc_release_orgs";
 
@@ -168,7 +169,7 @@ export function orgByHost(host) {
 export function orgLabel(org) {
   if (!org) return "—";
   if (org.isGit) return org.name;
-  return `${org.name}${org.isSandbox ? " (sandbox)" : " (production)"}`;
+  return `${org.name}${org.kind && org.kind !== "production" ? ` (${ORG_KIND_LABEL[org.kind].toLowerCase()})` : org.isSandbox ? " (sandbox)" : " (production)"}`;
 }
 
 export function downloadBytes(name, bytes, type = "application/zip") {

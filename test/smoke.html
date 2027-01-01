@@ -69,6 +69,36 @@
        stay falsy; sendMessage handles every message the page code sends. -->
   <script>
     window.chrome = window.chrome || {};
+    // Org Logins' PIN for encrypted copies, as the service worker answers it
+    // (background.js), with the same crypto but a quick PIN check.
+    async function mockVault(msg) {
+      var V = await import("/core/org-vault.js"), D = await import("/core/data-lock.js");
+      var read = function (k) { return JSON.parse(localStorage.getItem("mock." + k) || "null"); };
+      var write = function (k, v) { localStorage.setItem("mock." + k, JSON.stringify(v)); };
+      var vaultKey = async function () { var k = read("key"); return k ? V.importKey(k) : null; };
+      var status = async function () { var v = read("vault"); return {ok: true, setUp: !!v, unlocked: !!v && !!read("key"), autoLock: 30, orgs: []}; };
+      var service = D.dataLockService({getVault: async function () { return read("vault"); }, vaultKey: vaultKey,
+        session: {get: async function () { return read("session"); }, set: async function (p) { write("session", p); }}});
+      switch (msg.message) {
+        case "orgVaultStatus": return status();
+        case "orgVaultSetup": {
+          var made = await V.createVault(msg.pin, 1000);
+          write("vault", await D.withDataKey(made.vault, made.key));
+          write("key", await V.exportKey(made.key));
+          return status();
+        }
+        case "orgVaultUnlock": {
+          var key = await V.unlockVault(read("vault"), msg.pin);
+          if (!key) throw new Error("Wrong PIN.");
+          write("key", await V.exportKey(key));
+          return status();
+        }
+        case "orgVaultLock": localStorage.removeItem("mock.key"); return status();
+        case "dataLockInfo": return service.info();
+        case "dataLockUnwrap": return service.unwrap(msg);
+        default: throw new Error("Not in the mock: " + msg.message);
+      }
+    }
     chrome.runtime = {
       lastError: null,
       sendMessage: function (msg, cb) {
@@ -134,7 +164,9 @@
               });
               break;
             default:
-              respond(null);
+              if (/^(orgVault|dataLock)/.test(msg.message || "")) {
+                mockVault(msg).then(respond, function (e) { respond({ok: false, code: e.code, error: e.message}); });
+              } else respond(null);
           }
         } catch (e) { respond(null); }
       },

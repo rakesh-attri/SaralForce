@@ -14,6 +14,7 @@ import {useSfTimeZoneTick, fmtDateTime, fmtNum} from "../shared/format.js";
 import {ffIcon, FF_I_CLOCK, FF_I_BOOKMARK, FF_I_DOC, FF_I_ZAP} from "../shared/icons.js";
 import {ffLoadJson, ffSaveJson, useFfSession} from "../shared/session-state.js";
 import {ffDescribeObject} from "../shared/describe.js";
+import {okInProduction, orgKind} from "../shared/production.js";
 
 const h = React.createElement;
 
@@ -516,11 +517,12 @@ function ImportTab() {
   const needsConfirm = opDef.destructive;
   // A separate dialog, not a second click on the same button: a double-click
   // must never run a delete. Updates to production are confirmed too.
-  const confirmRun = (spec) => {
+  const confirmRun = async (spec) => {
     const host = sfConn.instanceHostname || "";
-    const isProd = localStorage.getItem(host + "_isSandbox") === "false";
+    const kind = await orgKind(); // "" = could not tell: ask, as in production
+    const isProd = !kind || kind === "production";
     const what = `${fmtNum(spec.rows.length)} ${spec.object} record(s)`;
-    const where = host ? ` in ${host}${isProd ? " (production)" : ""}` : "";
+    const where = host ? ` in ${host}${kind === "production" ? " (production)" : ""}` : "";
     if (needsConfirm) {
       return confirmDialog({
         title: `${opDef.label} ${what}?`,
@@ -534,14 +536,16 @@ function ImportTab() {
     }
     if (isProd && operation !== "insert") {
       return confirmDialog({
-        title: `${opDef.label} in production?`,
+        title: kind ? `${opDef.label} in production?` : `${opDef.label} ${what}?`,
         message: `This will ${opDef.label.toLowerCase()} ${what}${where}. ` +
+          (kind ? "" : "SaralForce could not check whether this is a production org. ") +
           (spec.undo ? "The old values are copied first, so you can undo it afterwards."
             : `No undo copy is kept${keepUndo ? ` (more than ${fmtNum(UNDO_LIMITS[operation])} rows)` : ""}: this can't be undone.`),
         confirmLabel: opDef.label, danger: true
       });
     }
-    return true;
+    return operation !== "insert" || okInProduction("import-insert", {title: `Insert ${what}?`, confirmLabel: "Insert",
+      message: `This will create ${what}${host ? ` in ${host}` : ""}.` + (spec.undo ? " You can undo it afterwards." : " No undo copy is kept.")});
   };
 
   const onClickRun = async () => {
@@ -796,7 +800,7 @@ function ImportTab() {
                 "calls completed before a failure stay saved."),
           !opDef.destructive && h("label", {className: "sq3-check",
             title: "Copies the old values of the records this import changes, and notes the Ids of those it creates, " +
-              "so you can undo it for 7 days. The copy stays in this browser and is not encrypted."},
+              "so you can undo it for 7 days. The copy stays in this browser, encrypted with your Org Logins PIN. Without a PIN it lasts until the browser closes."},
             h("input", {type: "checkbox", checked: keepUndo, onChange: e => setKeepUndo(e.target.checked)}),
             h("span", null, "Keep an undo copy")),
           !opDef.destructive && keepUndo && records.length > 0 && undoUnavailable(operation, records.length) &&

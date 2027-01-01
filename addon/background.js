@@ -13,12 +13,9 @@ import {DEFAULT_CLIENT_ID as ORG_CLIENT_ID, renewOrgSession, singleAccessUrl} fr
 
 import {cleanUndoCopies} from "./inspector/shared/import-undo.js";
 import {undoStore} from "./inspector/shared/import-undo-store.js";
-
-// Undo copies of imports hold old record values: they go after 7 days even if
-// Import is never opened again. onStartup wakes the worker with the browser.
-const dropOldUndoCopies = () => cleanUndoCopies(undoStore).catch(() => {});
-dropOldUndoCopies();
-chrome.runtime.onStartup.addListener(dropOldUndoCopies);
+import {lockOldCopies} from "./inspector/shared/lock-old-copies.js";
+import {dataLockService, mergeDataKeys, withDataKey} from "./core/data-lock.js";
+import {AUTO_LOCK_DEFAULT, AUTO_LOCK_MINUTES, lockDue} from "./core/auto-lock.js";
 
 // Id of the reusable Inspector tab. The worker sleeps between events, so it is
 // kept in storage (session where available) rather than in a variable.
@@ -115,6 +112,39 @@ const storageGet = (area, key) => new Promise(resolve => area.get(key, items => 
 const storageSet = (area, obj) => new Promise(resolve => area.set(obj, () => { void chrome.runtime.lastError; resolve(); }));
 const storageRemove = (area, key) => new Promise(resolve => area.remove(key, () => { void chrome.runtime.lastError; resolve(); }));
 
+// ─── Record data kept in this browser ──────────────────────────────────
+// Encrypted with the PIN (core/data-lock.js). Without a PIN, with a key pair
+// that lives in storage.session: gone when the browser closes.
+const DATA_SESSION_KEY = "sfoc_data_session_key";
+const dataLock = dataLockService({
+  getVault: () => loadVault(),
+  vaultKey: () => sessionKey(),
+  session: {get: () => storageGet(sessionStore, DATA_SESSION_KEY), set: pair => storageSet(sessionStore, {[DATA_SESSION_KEY]: pair})}
+});
+
+// Undo copies hold old record values: they go after 7 days even if Import is
+// never opened again, and at once when only the closed browser could open them.
+// onStartup wakes the worker with the browser.
+async function dropOldUndoCopies() {
+  try {
+    await cleanUndoCopies(undoStore, Date.now(), {browserRestarted: !(await storageGet(sessionStore, DATA_SESSION_KEY))});
+  } catch (e) { /* storage blocked */ }
+}
+dropOldUndoCopies();
+chrome.runtime.onStartup.addListener(dropOldUndoCopies);
+
+// The first time there is a PIN key: lock what was stored without one.
+let lockingOld = null;
+async function lockStoredCopies() {
+  if (lockingOld) return lockingOld;
+  lockingOld = (async () => {
+    const vault = await loadVault();
+    const k = vault && vault.dataKeys && vault.dataKeys[0];
+    if (k) await lockOldCopies({kid: k.kid, pub: k.pub}, await storageGet(sessionStore, DATA_SESSION_KEY));
+  })().catch(e => console.warn("[SaralForce] Encrypting stored copies:", e && e.message)).finally(() => { lockingOld = null; });
+  return lockingOld;
+}
+
 // Changes to the vault run one after another: each reads it, then writes it
 // back whole, so two at once would lose one.
 let vaultQueue = Promise.resolve();
@@ -157,19 +187,50 @@ const UNLOCKED_VERSION_KEY = "sfoc_vault_unlocked_version";
 const currentVersion = () => chrome.runtime.getManifest().version;
 const rememberUnlockedVersion = () => storageSet(chrome.storage.local, {[UNLOCKED_VERSION_KEY]: currentVersion()});
 
+// ─── Auto-lock ─────────────────────────────────────────────────────────
+// The unlocked key is thrown away after a time without use. That is checked
+// whenever the key is asked for, so a late timer (the worker sleeps) never
+// lets an expired key be used; the timer only removes it from memory sooner.
+const AUTO_LOCK_KEY = "sfoc_vault_autolock"; // minutes, 0 = when the browser closes
+const VAULT_USED_KEY = "sfoc_vault_used"; // {at, timedOut?}
+const autoLockMinutes = async () => {
+  const v = await storageGet(chrome.storage.local, AUTO_LOCK_KEY);
+  return AUTO_LOCK_MINUTES.includes(v) ? v : AUTO_LOCK_DEFAULT;
+};
+const keepKey = async key => storageSet(sessionStore, {[VAULT_SESSION_KEY]: await exportKey(key), [VAULT_USED_KEY]: {at: Date.now()}});
+let lockTimer = 0;
+async function lockWhenDue() {
+  clearTimeout(lockTimer);
+  if (!sessionStore || !(await storageGet(sessionStore, VAULT_SESSION_KEY))) return;
+  const used = await storageGet(sessionStore, VAULT_USED_KEY);
+  const due = lockDue(used && used.at, await autoLockMinutes(), Date.now());
+  if (due === 0) {
+    await storageSet(sessionStore, {[VAULT_USED_KEY]: {at: 0, timedOut: true}});
+    await storageRemove(sessionStore, VAULT_SESSION_KEY);
+  } else if (due) {
+    lockTimer = setTimeout(lockWhenDue, Math.min(due + 50, 2 ** 30));
+    if (lockTimer && lockTimer.unref) lockTimer.unref(); // unit tests in node may end
+  }
+}
+lockWhenDue();
+
+// The unlocked key, or null. Does not count as use: see requireUnlocked.
 async function sessionKey() {
   if (!sessionStore) return null;
+  await lockWhenDue();
   const raw = await storageGet(sessionStore, VAULT_SESSION_KEY);
   if (!raw) return null;
   try { return await importKey(raw); } catch (e) { return null; }
 }
+const keyUsed = async () => { await storageSet(sessionStore, {[VAULT_USED_KEY]: {at: Date.now()}}); await lockWhenDue(); };
 
 async function vaultStatus() {
   const vault = await loadVault();
   const unlocked = !!vault && !!(await sessionKey());
   const seen = vault && !unlocked ? await storageGet(chrome.storage.local, UNLOCKED_VERSION_KEY) : null;
   const afterUpdate = !!seen && seen !== currentVersion();
-  return {ok: true, setUp: !!vault, unlocked, afterUpdate, orgs: publicOrgs(vault)};
+  const used = vault && !unlocked && sessionStore ? await storageGet(sessionStore, VAULT_USED_KEY) : null;
+  return {ok: true, setUp: !!vault, unlocked, afterUpdate, timedOut: !!(used && used.timedOut), autoLock: await autoLockMinutes(), orgs: publicOrgs(vault)};
 }
 
 async function requireUnlocked() {
@@ -177,6 +238,7 @@ async function requireUnlocked() {
   if (!vault) throw new Error("Set a PIN first.");
   const key = await sessionKey();
   if (!key) throw new Error("Locked. Enter your PIN.");
+  await keyUsed();
   return {vault, key};
 }
 
@@ -187,13 +249,15 @@ async function unlockWithPin(pin) {
   if (!vault) throw new Error("Set a PIN first.");
   const key = pinError(pin, MIN_UNLOCK_PIN) ? null : await unlockVault(vault, pin);
   if (!key) throw new Error("Wrong PIN.");
-  await storageSet(sessionStore, {[VAULT_SESSION_KEY]: await exportKey(key)});
+  await keepKey(key);
+  await lockWhenDue();
   await rememberUnlockedVersion();
-  const filled = await backfillFingerprints(vault, key);
-  if (filled) {
+  const filled = await withDataKey((await backfillFingerprints(vault, key)) || vault, key);
+  if (filled !== vault) {
     vault = filled;
     await storageSet(chrome.storage.local, {[VAULT_KEY]: vault});
   }
+  lockStoredCopies();
   return {vault, key};
 }
 
@@ -295,7 +359,8 @@ async function handleCapture(request, sender) {
     if (!vault) {
       if (!sessionStore) throw new Error("This browser does not support session storage.");
       ({vault: v, key} = await createVault(request.pin));
-      await storageSet(sessionStore, {[VAULT_SESSION_KEY]: await exportKey(key)});
+      v = await withDataKey(v, key);
+      await keepKey(key);
     } else {
       key = await sessionKey();
       v = vault;
@@ -306,6 +371,7 @@ async function handleCapture(request, sender) {
       ? {id: prev.id, name: prev.name, env: prev.env, customUrl: prev.customUrl, username: prev.username, password: c.password}
       : {name: request.name, env: c.env, customUrl: c.customUrl, username: c.username, password: c.password};
     await storageSet(chrome.storage.local, {[VAULT_KEY]: await saveOrg(v, key, org)});
+    lockStoredCopies();
     await storageRemove(sessionStore, captureKey(tabId));
     return {ok: true};
   }
@@ -333,10 +399,25 @@ async function handleVault(request, sender) {
     if (await loadVault()) throw new Error("A PIN is already set.");
     if (!sessionStore) throw new Error("This browser does not support session storage.");
     const {vault, key} = await createVault(request.pin);
-    await storageSet(chrome.storage.local, {[VAULT_KEY]: vault});
-    await storageSet(sessionStore, {[VAULT_SESSION_KEY]: await exportKey(key)});
+    await storageSet(chrome.storage.local, {[VAULT_KEY]: await withDataKey(vault, key)});
+    await keepKey(key);
     await rememberUnlockedVersion();
+    lockStoredCopies();
     return vaultStatus();
+  }
+  case "orgVaultAutoLock": {
+    // Only while unlocked: a longer time makes a key that is in memory last longer.
+    await requireUnlocked();
+    if (!AUTO_LOCK_MINUTES.includes(request.minutes)) throw new Error("Pick one of the listed times.");
+    await storageSet(chrome.storage.local, {[AUTO_LOCK_KEY]: request.minutes});
+    return vaultStatus();
+  }
+  case "dataLockInfo":
+    return dataLock.info();
+  case "dataLockUnwrap": {
+    const res = await dataLock.unwrap(request);
+    if (await sessionKey()) await keyUsed();
+    return res;
   }
   case "orgVaultUnlock":
     await unlockWithPin(request.pin);
@@ -377,10 +458,12 @@ async function handleVault(request, sender) {
     if (pinError(request.pin, MIN_UNLOCK_PIN)) throw new Error("Enter the PIN that was used when this backup was made.");
     const key = await unlockVault(incoming, request.pin);
     if (!key) throw new Error("Wrong PIN for this backup.");
-    const filled = (await backfillFingerprints(incoming, key)) || incoming;
-    await storageSet(chrome.storage.local, {[VAULT_KEY]: filled});
-    await storageSet(sessionStore, {[VAULT_SESSION_KEY]: await exportKey(key)});
+    // This computer's encrypted backups must stay readable with the new PIN.
+    const merged = await mergeDataKeys((await backfillFingerprints(incoming, key)) || incoming, key, await loadVault(), await sessionKey());
+    await storageSet(chrome.storage.local, {[VAULT_KEY]: await withDataKey(merged, key)});
+    await keepKey(key);
     await rememberUnlockedVersion();
+    lockStoredCopies();
     return vaultStatus();
   }
   case "orgNeverList":
@@ -606,7 +689,7 @@ chrome.tabs.onActivated.addListener(({tabId}) => {
 
 const VAULT_MESSAGES = new Set(["orgVaultStatus", "orgVaultSetup", "orgVaultUnlock", "orgVaultLock", "orgVaultSave",
   "orgVaultDelete", "orgVaultReset", "orgLogin", "orgNeverList", "orgNeverRemove", "orgVaultReveal", "orgVaultExport",
-  "orgVaultImport", "orgOAuthBegin", "orgOAuthStore"]);
+  "orgVaultImport", "orgOAuthBegin", "orgOAuthStore", "orgVaultAutoLock", "dataLockInfo", "dataLockUnwrap"]);
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request && VAULT_MESSAGES.has(request.message)) {
@@ -616,7 +699,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
     // A login may wait on the network; it queues only its own small write.
     const run = () => handleVault(request, sender);
-    (request.message === "orgLogin" ? run() : inVaultQueue(run)).then(sendResponse, err => sendResponse({ok: false, error: String(err && err.message || err)}));
+    (request.message === "orgLogin" ? run() : inVaultQueue(run)).then(sendResponse, err => sendResponse({ok: false, code: err && err.code, error: String(err && err.message || err)}));
     return true;
   }
   if (request && request.message === "orgLoginPending") {

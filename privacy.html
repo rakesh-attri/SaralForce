@@ -44,7 +44,7 @@
 <body>
 <main>
   <h1>SaralForce Privacy Policy</h1>
-  <div class="eff">Effective: 31 December 2026</div>
+  <div class="eff">Effective: 1 January 2027</div>
 
   <p>SaralForce is a browser extension for Salesforce administrators and developers. It runs in your browser:
   there are no SaralForce accounts, no analytics and no tracking. It is an independent project by Bhajan Mandali,
@@ -59,7 +59,8 @@
   <ul>
     <li><strong>Passwords and sign-in (refresh) tokens</strong> are encrypted with your master PIN (PBKDF2 and AES-GCM) and kept in this browser's extension storage. The PIN itself is not stored.</li>
     <li><strong>Org names, usernames and login addresses</strong> are stored readable, so the list can be shown while locked.</li>
-    <li>After you unlock, the key stays in memory until you lock Org Logins or the browser closes.</li>
+    <li>After you unlock, the key stays in memory until you lock Org Logins, until it has not been used for 30 minutes (you can change this), or until the browser closes.</li>
+    <li>The same PIN protects sandbox backups and undo copies, described below. A forgotten PIN can't be recovered: resetting it makes the encrypted data unreadable for good.</li>
     <li>To offer <strong>Save login?</strong>, a password you type on a Salesforce login page is held in memory only, for up to 5 minutes.</li>
     <li>Saved logins are used only on Salesforce sign-in pages and services. A backup file you export is yours to keep safe.</li>
   </ul>
@@ -67,6 +68,7 @@
   <h2>AI features (optional)</h2>
   <p>AI features send data only when you use one. The SOQL tab can also ask the AI whenever a query fails; this is off until you tick <strong>Enable LLM assistance</strong>.</p>
   <p>What is sent depends on the feature: the text you type, plus things like object and field names, queries, error messages, debug log excerpts, Apex code, data quality summaries or metadata summaries. <strong>Debug logs and error messages can contain record data or personal data</strong>, so check that your organization allows this before you use AI features.</p>
+  <p><strong>Hide personal data</strong> (on by default, and always on for Free (test)) replaces email addresses, phone numbers, card numbers, record Ids, your org's Salesforce address, and passwords and tokens it recognises with placeholders such as <code>[EMAIL_1]</code> before a request is sent. The real values are put back in the answer in your browser. <strong>Names, addresses and other free text can't be recognised reliably and are still sent</strong>, and a value in an unusual format can be missed. <strong>? → AI usage</strong> shows exactly what was sent.</p>
   <p>It goes to the provider you choose in Settings, with the API key you enter:</p>
   <ul>
     <li>OpenAI, Anthropic, Google or OpenRouter (which passes requests on to the model you pick).</li>
@@ -79,13 +81,20 @@
   <p>If you connect a repository, your GitHub personal access token is stored in this browser and sent only to GitHub (<code>api.github.com</code>). SaralForce reads files from the repository you name and, when you ask it to, sends metadata, commits and pull requests to it.</p>
 
   <h2>What is stored, and where</h2>
-  <p>Everything is stored in this browser on your device. Only Org Logins passwords and refresh tokens are encrypted by SaralForce. The rest is <strong>not encrypted</strong>, so anyone who can use your browser profile may be able to read it:</p>
+  <p>Everything is stored in this browser on your device.</p>
+  <p><strong>Encrypted by SaralForce:</strong></p>
+  <ul>
+    <li>Org Logins passwords and refresh tokens.</li>
+    <li><strong>Sandbox backups: the records you chose to back up</strong>, which can include personal data. They need your PIN to be restored or downloaded; without a PIN no record data is backed up.</li>
+    <li><strong>Undo copies of imports: the old and new values of the records an import changed</strong>, which can include personal data. With a PIN they are kept for 7 days (the last 5 imports per org). Without one, the values can be opened only until the browser closes. Untick <strong>Keep an undo copy</strong> to keep none.</li>
+  </ul>
+  <p>Backups and undo copies made by version 2.4.9 or earlier were not encrypted. They are encrypted once you have a PIN and have unlocked it; until then they stay as they were, and undo copies are deleted after 7 days.</p>
+  <p><strong>Not encrypted</strong>, so anyone who can use your browser profile may be able to read it:</p>
   <ul>
     <li>AI settings and API keys, the GitHub token, and access tokens from Connect with Salesforce.</li>
     <li>Preferences, query and request history, AI chats, saved drafts and AI usage totals.</li>
-    <li>Release history, metadata snapshots and Org Handbooks.</li>
-    <li><strong>Sandbox backups, which can contain the records you chose to back up</strong>, including personal data.</li>
-    <li><strong>Undo copies of imports</strong>: the old values of the records an import changed and the Ids of those it created, which can include personal data. The last 5 imports per org are kept, for 7 days; untick <strong>Keep an undo copy</strong> to keep none.</li>
+    <li>Release history, metadata snapshots (also those in a sandbox backup) and Org Handbooks.</li>
+    <li>What a backup or undo copy is about: object and field names, file names, times, counts and record Ids.</li>
   </ul>
   <p>You can delete backups, snapshots, undo copies and saved logins inside SaralForce. Removing the extension deletes everything it stored in the browser. Files you exported or downloaded stay on your device.</p>
 

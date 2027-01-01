@@ -109,16 +109,6 @@ export let sfConn = {
         this.sessionId = message.key;
       }
     }
-    // No session: the query would only send "Bearer undefined" and get a 401.
-    if (this.sessionId && localStorage.getItem(sfHost + "_trialExpirationDate") == null) {
-      sfConn.rest("/services/data/v" + apiVersion + "/query/?q=SELECT+IsSandbox,+InstanceName+,TrialExpirationDate+FROM+Organization").then(res => {
-        localStorage.setItem(sfHost + "_isSandbox", res.records[0].IsSandbox);
-        localStorage.setItem(sfHost + "_orgInstance", res.records[0].InstanceName);
-        localStorage.setItem(sfHost + "_trialExpirationDate", res.records[0].TrialExpirationDate);
-      }).catch(err => {
-        console.warn("[SaralForce] Could not read Organization info:", err && err.message);
-      });
-    }
     return this.sessionId;
   },
 

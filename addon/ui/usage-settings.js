@@ -2,7 +2,7 @@
 // (Lean mode, reuse identical answers, a limit for big requests) and your own
 // price for a model when the list price doesn't apply to you.
 import {UsageDashboard, PRICE_OVERRIDES_KEY} from "./usage-dashboard.js";
-import {AI_LEAN_KEY, AI_REUSE_KEY, AI_LIMIT_KEY, DEFAULT_BIG_LIMIT, aiLean, aiBigLimit} from "../core/llm.js";
+import {AI_LEAN_KEY, AI_MASK_KEY, AI_REUSE_KEY, AI_LIMIT_KEY, DEFAULT_BIG_LIMIT, aiLean, aiBigLimit} from "../core/llm.js";
 import {getSetting, setSetting} from "../core/storage.js";
 import {priceFor} from "../core/ai-pricing.js";
 import {USAGE_EVENT} from "../core/ai-usage.js";
@@ -11,9 +11,9 @@ import {getSavedConfig} from "../llm/llm-service.js";
 const h = React.createElement;
 const today = () => new Date().toISOString().slice(0, 10);
 
-function Switch({id, checked, onChange}) {
+function Switch({id, checked, onChange, disabled = false}) {
   return h("label", {className: "opt-switch"},
-    h("input", {id, type: "checkbox", role: "switch", checked, onChange: e => onChange(e.target.checked)}),
+    h("input", {id, type: "checkbox", role: "switch", checked, disabled, onChange: e => onChange(e.target.checked)}),
     h("span", {className: "opt-switch-track", "aria-hidden": "true"}));
 }
 
@@ -57,12 +57,21 @@ export function AiUsageCard() {
   const [lean, setLean] = React.useState(aiLean());
   const [reuse, setReuse] = React.useState(getSetting(AI_REUSE_KEY, true) !== false);
   const [limit, setLimit] = React.useState(aiBigLimit());
+  const [mask, setMask] = React.useState(getSetting(AI_MASK_KEY, true) !== false);
+  const free = cfg.provider === "free_test";
   return h("section", {className: "opt-card", id: "ai-usage"},
     h("div", {className: "opt-card-h"},
       h("div", null,
         h("h2", null, "AI usage & cost"),
         h("p", null, "Tokens used by the ✨ features, an estimated cost, and ways to spend less."))),
     h(UsageDashboard, null),
+    h("div", {className: "opt-pref"},
+      h("div", {className: "opt-pref-t"},
+        h("label", {htmlFor: "aiMask"}, "Hide personal data"),
+        h("p", {className: "opt-help"}, "Emails, phone numbers, card numbers, record Ids, your org's address, and passwords or tokens are replaced by placeholders such as [EMAIL_1] before anything is sent. " +
+          "The real values are put back in the answer on this computer. Names and free text can't be recognised reliably, so they are still sent." +
+          (free ? " Always on for Free (test)." : ""))),
+      h(Switch, {id: "aiMask", checked: mask || free, disabled: free, onChange: v => { setSetting(AI_MASK_KEY, v); setMask(v); }})),
     h("div", {className: "opt-pref"},
       h("div", {className: "opt-pref-t"},
         h("label", {htmlFor: "aiLean"}, "Lean mode"),

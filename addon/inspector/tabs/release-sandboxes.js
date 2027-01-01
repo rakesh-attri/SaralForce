@@ -16,6 +16,8 @@ import {setupUrl, queryAll as connQuery} from "../shared/deploy-api.js";
 import {membersFromKeys} from "../../core/deploy.js";
 import {formatBytes} from "../../core/release-history.js";
 import {toCsv, downloadText} from "../shared/csv.js";
+import {lockInfo} from "../shared/data-lock.js";
+import {needPinToStore, withPin} from "../../ui/pin-dialog.js";
 import {safeCopyText} from "../../utils.js";
 import {FFBadge, EmptyState} from "../shared/ui.js";
 import {useFfSession, ffLoadJson, ffSaveJson} from "../shared/session-state.js";
@@ -148,6 +150,7 @@ export function SandboxesView({goTo}) {
     }
     const sbx = matchSandboxOrg(rel.orgs, row, prod.host);
     if (f.backupFirst && sbx) {
+      if ((f.backupObjects || []).length && !await needPinToStore(await lockInfo(), "The record data of a backup")) return false;
       setBusy(`Backing up ${row.name} first…`);
       const saved = await backupSandbox(sbx, {sandboxName: row.name, objects: f.backupObjects || [], metadata: true, onStatus: setBusy});
       if (saved.notSaved.length && !(await confirmDialog({title: `${saved.notSaved.length} component(s) could not be backed up`, confirmLabel: "Refresh anyway", danger: true,
@@ -458,6 +461,7 @@ function Backups({row, sbx, prod, goTo}) {
   React.useEffect(() => { reload(); usage().then(setSpace); if (sbx) backupCandidates(sbx.conn).then(setCands).catch(() => setCands([])); }, [sbx && sbx.host]);
   const run = (label, fn) => async () => { setBusy(label); setErr(null); setResult(null); try { await fn(); } catch (e) { setErr(e.message); } finally { setBusy(""); } };
   const backUp = run("Backing up…", async () => {
+    if (pick.length && !await needPinToStore(await lockInfo(), "The record data of a backup")) return;
     const saved = await backupSandbox(sbx, {sandboxName: row.name, objects: pick, metadata: meta, onStatus: setBusy});
     setResult({text: "Backup saved in this browser.",
       warn: saved.notSaved.length ? `${saved.notSaved.length} component(s) could not be retrieved and are not in it: ${saved.notSaved.slice(0, 10).join(", ")}${saved.notSaved.length > 10 ? "…" : ""}.` : ""});
@@ -493,13 +497,20 @@ function Backups({row, sbx, prod, goTo}) {
       message: `In ${sbx.host}, from the backup of ${fromOrg(b)}: ${b.data.map(d => `${d.label}: ${d.rows}`).join(", ")}.\n\nRecords are inserted again (new ids), parents first, with lookups between them pointed at the new records. ` +
         "Files, attachments and history are not restored. Existing records aren't changed, so restoring twice makes duplicates."});
     if (!ok) return;
-    const res = await restoreData(sbx, b, {row, prodHost: prod.host, originConfirmed: true, onStatus: setBusy});
+    // Opened before anything is written, so a wrong PIN never stops it half-way.
+    const opened = await withPin(() => Promise.all(b.data.map(backupRows)), "The records in this backup are encrypted. Enter your Org Logins PIN to restore them.");
+    if (!opened) return;
+    const rowsOf = new Map(b.data.map((d, i) => [d.object, opened[i]]));
+    const res = await restoreData(sbx, b, {row, prodHost: prod.host, originConfirmed: true, onStatus: setBusy, rowsOf: d => rowsOf.get(d.object)});
     setResult({restore: res});
   })();
-  const download = async d => downloadText(`${row.name}-${d.object}-backup.csv`, toCsv(d.fields, await backupRows(d)));
+  const download = d => run(`Opening ${d.label}…`, async () => {
+    const rows = await withPin(() => backupRows(d), "The records in this backup are encrypted. Enter your Org Logins PIN to download them. The CSV file itself is not encrypted.");
+    if (rows) downloadText(`${row.name}-${d.object}-backup.csv`, toCsv(d.fields, rows));
+  })();
   return h("div", {className: "sbx-backups"},
     h("div", {className: "sq3-card-sub"}, "Back up before a refresh; restore after it. Kept in this browser" +
-      (space && space.quota ? ` (using ${formatBytes(space.used)} of ${formatBytes(space.quota)})` : "") + ". Before you activate a refresh, Discard is the true undo."),
+      (space && space.quota ? ` (using ${formatBytes(space.used)} of ${formatBytes(space.quota)})` : "") + "; record data is encrypted with your Org Logins PIN. Before you activate a refresh, Discard is the true undo."),
     !sbx ? h("div", {className: "insp-warn"}, `To back up or restore, log in to ${row.name} in this browser.`)
       : h("div", {className: "sbx-backup-box"},
         h("label", {className: "sq3-check"}, h("input", {type: "checkbox", checked: meta, onChange: e => setMeta(e.target.checked)}), h("span", null, "Metadata (Apex, components, flows, objects, security)")),

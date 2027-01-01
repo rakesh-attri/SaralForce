@@ -9,6 +9,7 @@ import {domLocal, domChildren, domFind} from "../../builder/metadata-dom.js";
 import {chunk, keepListRow, compKey, TYPE_BY_NAME, summarizeDeployResult, registerTypes, settingsMembers} from "../../core/deploy.js";
 import {STANDARD_VALUE_SETS} from "../../core/standard-value-sets.js";
 import {readZip, base64ToBytes, bytesToBase64, writeZipCompressed} from "../../core/zip.js";
+import {orgKindOf} from "../../core/org-kind.js";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -47,14 +48,14 @@ export function currentOrgConn() {
 }
 
 async function describeOrg(conn, isCurrent) {
-  const res = await conn.client.query("SELECT Id, Name, IsSandbox, OrganizationType, InstanceName FROM Organization");
+  const res = await conn.client.query("SELECT Id, Name, IsSandbox, OrganizationType, InstanceName, TrialExpirationDate FROM Organization");
   const o = (res.records || [])[0] || {};
   let user = "";
   try {
     const info = await conn.client.request(`/services/data/v${apiVersion}/chatter/users/me`, {useCache: false});
     user = info && (info.username || info.name) || "";
   } catch (e) { /* optional */ }
-  return {host: conn.host, orgId: o.Id || "", name: o.Name || conn.host, isSandbox: !!o.IsSandbox,
+  return {host: conn.host, orgId: o.Id || "", name: o.Name || conn.host, isSandbox: !!o.IsSandbox, kind: orgKindOf(o) || "production",
     edition: o.OrganizationType || "", instance: o.InstanceName || "", user, isCurrent, conn};
 }
 

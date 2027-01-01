@@ -33,7 +33,7 @@ const TAB_TOURS = {
   soql: ["SOQL", "Type a query and suggestions appear (Tab or Enter accepts), or add fields from the explorer, then press Ctrl+Enter to run. Turn on Tooling API for setup objects, or Recycle Bin for deleted rows. Click an Id in the results to see the whole record."],
   apex: ["Run Apex", "Run anonymous Apex and read the debug log right below. Select a few lines and use Execute Highlighted to run only those. Limits shows the CPU, queries and DML the run used. Your code runs exactly as written; with Use AI on, the AI only suggests a fix when Salesforce reports an error, and you choose whether to apply it."],
   export: ["Export", "Build a query or pick an object, preview the rows, then download CSV, Excel or JSON. Bulk API handles very large exports."],
-  import: ["Import", "Drop in a CSV, map columns to fields, and validate before you run. A lookup can be matched by the parent's external Id (Find by). Deletes always ask for confirmation, result files show every success and failure, and Undo an import takes an insert, update or upsert back for 7 days."],
+  import: ["Import", "Drop in a CSV, map columns to fields, and validate before you run. A lookup can be matched by the parent's external Id (Find by). Deletes always ask for confirmation, result files show every success and failure, and Undo an import takes an insert, update or upsert back: for 7 days with an Org Logins PIN, until the browser closes without one."],
   users: ["Users", "Type to search users as you go. Inspect and assign permission sets, check why a user can see an object or field, log in as a user, or clone one with the same access. Reset, freeze and removals ask before they run."],
   access: ["Access", "Compare up to five profiles or permission sets side by side, audit who holds powerful permissions such as Modify All Data, and work your approval inbox: approve, reject or submit records."],
   metadata: ["Metadata", "Browse Apex, triggers, pages, components, flows, validation rules and custom metadata, read their source, and ask AI to explain them. Under Flows, the Flow Scanner checks every flow for common problems. Schema shows an object's fields, relationships, field access and data quality. Use New to start an Apex class, trigger, page, LWC, Aura component, flow or validation rule from a working template (or describe it and let AI write it), edit it, ask AI for changes, then deploy. Edit opens an existing component the same way and saves it back (Apex classes and triggers: sandboxes and developer orgs only). Add items to a package.xml."],
@@ -70,6 +70,16 @@ export const SETTINGS_TOUR = {
 
 // Highlights per release, shown once after an update (newest first).
 export const RELEASE_NOTES = [
+  {
+    version: "2.5.0",
+    title: "What's new in SaralForce 2.5.0",
+    items: [
+      "🙈 Personal data stays out of AI requests: emails, phone numbers, card numbers, record Ids, your org's address and secrets are replaced by placeholders, and put back in the answer on your computer. Names and free text can't be recognised, so they are still sent. Switch: Settings → AI usage & cost → Hide personal data.",
+      "🔒 The records in sandbox backups and undo copies are now encrypted with your Org Logins PIN. Backing up and importing never ask for it; restoring, downloading and undoing do. No PIN yet? Undo works until the browser closes, and the first backup asks you to set one.",
+      "⏱️ Org Logins lock themselves 30 minutes after the last use. Choose another time in Settings → Org Logins.",
+      "🟥 A red bar shows when you work in production, and SaralForce asks before inserts, Run Apex, record edits, API writes and metadata saves there. Developer and trial orgs are not called production."
+    ]
+  },
   {
     version: "2.4.9",
     title: "What's new in SaralForce 2.4.9",

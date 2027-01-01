@@ -17,6 +17,7 @@ function memoryStore() {
     put: async e => { entries.set(e.id, structuredClone(e)); }, list: async () => structuredClone([...entries.values()]),
     remove: async id => { entries.delete(id); rows = rows.filter(r => r.id !== id); },
     addRows: async (id, kind, list) => { rows.push({id, kind, list}); },
+    ids: async (id, kind) => rows.filter(r => r.id === id && r.kind === kind).flatMap(r => r.list.map(a => a[0])),
     rows: async (id, kind) => rows.filter(r => r.id === id && r.kind === kind).flatMap(r => r.list)};
 }
 
@@ -190,4 +191,16 @@ test("a sixth import in one sitting drops the oldest copy at once", async () => 
 test("the result of an undo names what was left alone", () => {
   const run = {status: "done", undoOf: "x", undoSkipped: 2, object: "Account", result: {ok: 1, failed: 0, unknown: 0, notSent: 0, total: 1}};
   assert.match(ffRunSummary(run).details.join(" "), /2 record\(s\) that changed after the import, or may have, were left/);
+});
+
+test("after a browser restart only copies nobody can open any more are removed", async () => {
+  const now = Date.now();
+  const entries = [{id: "gone", sessionOnly: true}, {id: "pin", sessionOnly: false}, {id: "pin-set-meanwhile", sessionOnly: true}]
+    .map(e => ({...e, org: "1", startedAt: now}));
+  const removed = [];
+  const store = {list: async () => entries, remove: async id => { removed.push(id); }, needsOldSession: async id => id === "gone"};
+  await cleanUndoCopies(store, now);
+  assert.deepEqual(removed, []);
+  await cleanUndoCopies(store, now, {browserRestarted: true});
+  assert.deepEqual(removed, ["gone"]);
 });

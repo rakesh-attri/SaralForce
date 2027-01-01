@@ -1,6 +1,11 @@
-// Undo copies of imports, in this browser's IndexedDB (not encrypted): one
-// entry per run, and its rows in batches so a 50,000-row copy is written and
-// read in pieces.
+// Undo copies of imports, in this browser's IndexedDB: one entry per run, and
+// its rows in batches so a 50,000-row copy is written and read in pieces. Rows
+// with record values ("before", "after") are encrypted (data-lock.js); their
+// Ids, and everything else, are not.
+import {isSessionKid} from "../../core/data-lock.js";
+import {lockJson, unlockJsonAll} from "./data-lock.js";
+
+const WITH_VALUES = new Set(["before", "after"]);
 const DB = "saralforce-import-undo";
 const BATCH = 5000;
 let dbPromise = null;
@@ -41,12 +46,56 @@ export const undoStore = {
     const req = rows.index("run").getAllKeys(id);
     req.onsuccess = () => req.result.forEach(k => rows.delete(k));
   }),
-  addRows: (id, kind, rows) => tx(["rows"], "readwrite", t => {
-    for (let i = 0; i < rows.length; i += BATCH) t.objectStore("rows").add({run: id, kind, rows: rows.slice(i, i + BATCH)});
-  }),
-  // In the order they were added.
+  // rows: [[Id, value…]…]. → {sessionOnly}: locked with a key that is gone when
+  // the browser closes, because no PIN is set.
+  async addRows(id, kind, rows) {
+    const parts = [];
+    for (let i = 0; i < rows.length; i += BATCH) {
+      const part = rows.slice(i, i + BATCH);
+      parts.push(WITH_VALUES.has(kind) ? {run: id, kind, ids: part.map(r => r[0]), ...(await lockJson(part))} : {run: id, kind, rows: part});
+    }
+    await tx(["rows"], "readwrite", t => { for (const p of parts) t.objectStore("rows").add(p); });
+    return {sessionOnly: parts.some(p => p.sealed && isSessionKid(p.sealed.kid))};
+  },
+  // In the order they were added. Locked ones need the PIN (error code LOCKED).
   async rows(id, kind) {
-    const all = await tx(["rows"], "readonly", t => t.objectStore("rows").index("run").getAll(id));
-    return all.filter(p => p.kind === kind).flatMap(p => p.rows);
-  }
+    const parts = await partsOf(id, kind);
+    const opened = await unlockJsonAll(parts.filter(p => p.sealed));
+    return parts.flatMap(p => (p.sealed ? opened.shift() : p.rows));
+  },
+  // Their Ids only: never needs the PIN.
+  ids: async (id, kind) => (await partsOf(id, kind)).flatMap(p => p.ids || p.rows.map(r => r[0])),
+
+  // Does reading this copy need a key that was only in memory?
+  needsOldSession: async id => (await partsOf(id, "before")).some(p => p.sealed && isSessionKid(p.sealed.kid)),
+
+  // ── for lock-old-copies.js ──
+  async valueKeys() {
+    const out = [];
+    await tx(["rows"], "readonly", t => {
+      const r = t.objectStore("rows").openCursor();
+      r.onsuccess = () => { const c = r.result; if (c) { if (WITH_VALUES.has(c.value.kind)) out.push(c.primaryKey); c.continue(); } };
+    });
+    return out;
+  },
+  getRow: key => tx(["rows"], "readonly", t => t.objectStore("rows").get(key)),
+  async replaceRow(key, row) {
+    let done = false;
+    await tx(["rows"], "readwrite", t => {
+      const s = t.objectStore("rows");
+      const r = s.getKey(key);
+      r.onsuccess = () => { if (r.result !== undefined) { done = true; s.put(row, key); } };
+    });
+    return done;
+  },
+  // No copy depends on the browser staying open any more.
+  markKept: () => tx(["entries"], "readwrite", t => {
+    const r = t.objectStore("entries").openCursor();
+    r.onsuccess = () => { const c = r.result; if (c) { if (c.value.sessionOnly) c.update({...c.value, sessionOnly: false}); c.continue(); } };
+  })
 };
+
+async function partsOf(id, kind) {
+  const all = await tx(["rows"], "readonly", t => t.objectStore("rows").index("run").getAll(id));
+  return all.filter(p => p.kind === kind);
+}

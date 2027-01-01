@@ -23,3 +23,11 @@ export function sameOrgDomain(a, b) {
   const la = myDomainLabel(a);
   return !!la && la === myDomainLabel(b);
 }
+
+// Addresses that name one org (My Domain, Lightning, sites, old instances) in
+// a text: every kind the manifest lists (a test compares them). Salesforce's
+// public sites (help, login, developer…) are not.
+const ORG_SUFFIX = ["my\\.salesforce(?:-sites|-setup|-scrt)?\\.com", "salesforce-(?:setup|sites|experience)\\.com", "site\\.com", "(?:force|cloudforce|visualforce|documentforce)\\.com",
+  "(?:salesforce|force|cloudforce|visualforce|crmforce)\\.mil", "(?:sfcrmapps|sfcrmproducts)\\.cn"].join("|");
+const PUBLIC_SITE = "(?:www|login|test|help|status|trust|success|appexchange|trailhead|developers?|partners?|releasenotes)\\.(?:salesforce|force)\\.";
+export const ORG_HOST = new RegExp(`(?<![\\w.-])(?!${PUBLIC_SITE})(?:[\\w-]{1,63}\\.){1,5}(?:${ORG_SUFFIX})(?![\\w-])|(?<![\\w.-])(?:na|eu|ap|um|cs|gs|usa)\\d{1,3}\\.salesforce\\.com(?![\\w-])`, "gi");

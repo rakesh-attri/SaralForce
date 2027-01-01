@@ -4,6 +4,10 @@ import {sfConn} from "../../inspector.js";
 import {fmtDateTime, fmtNum} from "../shared/format.js";
 import {confirmUndo, heldBack} from "../shared/import-undo.js";
 import {importRuns, importUndo, useUndoEntries} from "./import-state.js";
+import {withPin} from "../../ui/pin-dialog.js";
+import {useOrgKind} from "../shared/production.js";
+
+const PIN_TEXT = "The old values this import replaced are encrypted. Enter your Org Logins PIN to see what undoing it would change.";
 
 const h = React.createElement;
 const OPS = {insert: "Insert", update: "Update", upsert: "Upsert"};
@@ -39,7 +43,9 @@ export function UndoCard({run, openId, onOpen}) {
         h("button", {className: "btn btn-secondary btn-sm", disabled: isOpen(e, run), title: "Delete this undo copy from the browser",
           onClick: () => forget(e)}, "Forget"))))),
     error && h("div", {className: "insp-warn", role: "alert"}, error),
-    h("div", {className: "sq3-card-sub"}, "The last 5 imports, for 7 days. The old values are kept in this browser, not encrypted."));
+    h("div", {className: "sq3-card-sub"}, entries.some(e => e.sessionOnly)
+      ? "The last 5 imports. Without a PIN, old values can only be undone until the browser closes. Set a PIN in Settings → Org Logins to keep them for 7 days."
+      : "The last 5 imports, for 7 days. Old values are encrypted with your Org Logins PIN."));
 }
 
 // "Undo this import…" under the result of the run that just ended.
@@ -60,15 +66,15 @@ export function UndoPlan({id, onClose}) {
   React.useEffect(() => { goneRef.current = false; return () => { goneRef.current = true; }; }, []);
   const close = () => { goneRef.current = true; onClose(); };
 
-  const load = React.useCallback(() => importUndo.plan(id, {
+  const load = React.useCallback(() => withPin(() => importUndo.plan(id, {
     onProgress: (done, total) => setState(s => (s.plan ? s : {busy: `Checking what changed… ${fmtNum(done)}/${fmtNum(total)}`}))
-  }), [id]);
+  }), PIN_TEXT), [id]);
   React.useEffect(() => {
     let stale = false;
     setIncludeChanged(false);
     setState({busy: "Checking what changed…"});
     if (boxRef.current) boxRef.current.scrollIntoView({block: "nearest"});
-    load().then(plan => { if (!stale) setState({plan}); }, e => { if (!stale) setState({error: e.message}); });
+    load().then(plan => { if (stale) return; if (plan) setState({plan}); else close(); }, e => { if (!stale) setState({error: e.message}); });
     return () => { stale = true; };
   }, [load]);
 
@@ -76,7 +82,7 @@ export function UndoPlan({id, onClose}) {
   const held = plan ? plan.changedSince + plan.unsure : 0;
   const left = plan ? plan.total - (includeChanged ? 0 : held) : 0;
   const host = sfConn.instanceHostname || "";
-  const isProd = localStorage.getItem(host + "_isSandbox") === "false";
+  const isProd = useOrgKind() === "production";
 
   // Time may have passed since the check: look once more before writing.
   const start = async () => {
@@ -84,7 +90,7 @@ export function UndoPlan({id, onClose}) {
     try {
       const r = await confirmUndo({shown: plan, load, includeChanged, cancelled: () => goneRef.current, start: run => importRuns.start(run)});
       if (r.started) close();
-      else if (!r.cancelled) setState({plan: r.plan, note: r.note});
+      else if (!goneRef.current) setState(r.cancelled ? {plan} : {plan: r.plan, note: r.note});
     } catch (e) {
       if (!goneRef.current) setState({plan, note: `Could not check the records: ${e.message}. Nothing was changed.`});
     }

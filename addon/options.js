@@ -8,7 +8,7 @@ import {SETTINGS_TOUR} from "./ui/tour-content.js";
 import {GitHubCard} from "./ui/github-settings.js";
 import {AiUsageCard} from "./ui/usage-settings.js";
 import {Showcase, SHOWCASE_KEY, FEATURE_COUNT} from "./ui/showcase.js";
-import {OrgLoginsManager, NeverSaveList, OrgLoginsBackup, PasskeyHelp} from "./ui/org-logins-ui.js";
+import {AutoLockSetting, OrgLoginsManager, NeverSaveList, OrgLoginsBackup, PasskeyHelp} from "./ui/org-logins-ui.js";
 
 // Which page of Settings opens: "Explore features" right after install (or
 // from the panel's ? → What can SaralForce do?), the settings after that.
@@ -375,6 +375,7 @@ class OptionsApp extends React.Component {
             "When you sign in by hand on a Salesforce login page, SaralForce offers to save or update that login, like a password manager. ",
             "Passwords are encrypted with your PIN and stay on this computer."),
           h(PasskeyHelp, null),
+          h(AutoLockSetting, null),
           h(OrgLoginsBackup, null),
           h(NeverSaveList, null))) :
       this.state.page === "features" ? h("main", {className: "opt-main opt-main-wide"},

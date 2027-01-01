@@ -7,6 +7,7 @@ import {SearchSelect} from "../shared/combo.js";
 import {readTabAccess, ensureTabVisibleForUser} from "../shared/tab-access.js";
 import {explainTabAccess, tabAccessReport} from "../../core/tab-access.js";
 import {EmptyState} from "../shared/ui.js";
+import {okInProduction} from "../shared/production.js";
 
 const h = React.createElement;
 
@@ -944,6 +945,7 @@ function AppTabManager() {
 
   // Shared add flow: validate → existence check → duplicate check →
   // read-modify-write → strict verify → optional profile visibility.
+  const okToSave = message => okInProduction("app-tabs", {title: "Change this in production?", confirmLabel: "Change", message});
   const addTab = async (opts) => {
     opts = opts || {};
     setError(null);
@@ -955,6 +957,7 @@ function AppTabManager() {
     if (!tab) { setError("Enter a tab API name (e.g. IT_Asset__c) or pick one from the list"); return; }
     // Custom object tabs carry the __c suffix; never accept an Id.
     if (appTabsIsSfId(tab)) { setError(`"${tab}" looks like a Salesforce Id — enter the tab API name instead`); return; }
+    if (!await okToSave(`The tab ${tab} is added to the app ${fullName} for everyone who uses it.`)) return;
     setWorking(true);
     try {
       // Never add a tab that doesn't exist — it writes a dead entry and the
@@ -1026,6 +1029,7 @@ function AppTabManager() {
     const tab = String(tabOverride || visTab || tabName || "").trim();
     if (!tab) { setVisErr("Enter a tab API name first"); return; }
     if (appTabsIsSfId(tab)) { setVisErr(`"${tab}" looks like a Salesforce Id — enter the tab API name instead`); return; }
+    if (!await okToSave(`The tab ${tab} becomes visible to everyone with your profile.`)) return;
     setVisWorking(true);
     try {
       const exists = await appTabsTabExists(tab);
@@ -1105,6 +1109,7 @@ function AppTabManager() {
     if (!sel || !currentTabs) return;
     const target = idx + dir;
     if (target < 0 || target >= currentTabs.length) return;
+    if (!await okToSave(`The tabs of the app ${sel} change order for everyone who uses it.`)) return;
     const tab = currentTabs[idx];
     setError(null);
     setStatus(null);
@@ -1151,6 +1156,7 @@ function AppTabManager() {
       ...visPsets.map(id => ({type: "PermissionSet", fullName: id}))
     ];
     if (!targets.length) { setVisErr("Select at least one profile or permission set."); return; }
+    if (!await okToSave(`Who can see the tab ${tab} changes for ${targets.length} profile(s) / permission set(s).`)) return;
     setVisTargetsBusy(true);
     try {
       const exists = await appTabsTabExists(tab);

@@ -35,6 +35,7 @@ import {listCmdtTypes} from "../shared/cmdt-data.js";
 import {currentOrgConn} from "../shared/deploy-api.js";
 import {omniCapability, listDataMappers, getAllDataMappers} from "../shared/omni-api.js";
 import {searchDataMappers} from "../../core/omni-datamapper.js";
+import {okInProduction} from "../shared/production.js";
 
 const h = React.createElement;
 
@@ -746,6 +747,9 @@ function MetadataTab() {
   };
 
   const deploy = async (draft, fromDialog, skipLint = false) => {
+    // skipLint = the same deploy once more, already agreed to.
+    if (!skipLint && !await okInProduction("metadata-save", {title: `Deploy ${draft.name} to production?`, confirmLabel: "Deploy",
+      message: "It is created in the org straight away."})) return;
     setBusy(true);
     setDeployErr(null);
     setNotice(null);

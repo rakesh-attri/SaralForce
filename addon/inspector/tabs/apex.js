@@ -14,6 +14,7 @@ import {
   APEX_LOG_LEVELS, buildExecuteAnonymousEnvelope, parseExecuteAnonymousResponse,
   parseLimitUsage, isLogTruncated, editorLine, outdent
 } from "../../core/apex-anon.js";
+import {okInProduction} from "../shared/production.js";
 
 const h = React.createElement;
 
@@ -306,6 +307,11 @@ function ApexTab() {
       return;
     }
     runningRef.current = true;
+    if (!await okInProduction("apex-run", {title: "Run this Apex in production?", confirmLabel: "Run",
+      message: "It runs as you and can change or delete records, send emails and call other systems. This can't be undone."})) {
+      runningRef.current = false;
+      return;
+    }
     setRunning(true);
     setError(null);
     setExec(null);

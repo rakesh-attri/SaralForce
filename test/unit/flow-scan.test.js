@@ -111,3 +111,16 @@ test("installed packages' flows are counted, the org's own namespace is scanned"
   assert.deepEqual([s.own.map(r => r.Id), s.managed], [[1, 2], 2]);
   assert.deepEqual([splitManaged(rows).own.length, splitManaged(rows).managed], [1, 3]);
 });
+
+test("links to Salesforce's public sites are not org addresses", () => {
+  const screen = t => scanFlow({start: {connector: to("a")}, screens: [{name: "a", fields: [{name: "f", fieldText: t}]}]}).map(i => i.detail);
+  assert.deepEqual(screen("See https://help.salesforce.com/s/ or https://trailhead.salesforce.com, https://login.salesforce.com"), []);
+  assert.deepEqual(screen("https://acme--uat.sandbox.lightning.force.com/r/1"), ["acme--uat.sandbox.lightning.force.com"]);
+});
+
+test("a kind of element newer than the scanner doesn't hide what comes after it", () => {
+  const meta = base("New", {experiments: [{name: "New", paths: [{connector: to("A")}, {connector: to("L")}]}], assignments: [{name: "A"}],
+    loops: [{name: "L", nextValueConnector: to("New2"), noMoreValuesConnector: to("A")}], futures: [{name: "New2", out: {connector: to("Get")}}],
+    recordLookups: [{name: "Get", filters: filter, connector: to("L"), faultConnector: to("A")}]});
+  assert.deepEqual(rules(meta), ["query-in-loop:Get"]);
+});

@@ -86,9 +86,15 @@ export function surplusCopies(entries, now = Date.now()) {
 }
 
 // For every org, whichever is open. Also run by the service worker, so the
-// copies go in time when Import is never opened again.
-export async function cleanUndoCopies(store, now = Date.now()) {
-  for (const id of surplusCopies(await store.list(), now)) await store.remove(id);
+// copies go in time when Import is never opened again. browserRestarted: also
+// those whose key was only in memory; nothing can open them now.
+export async function cleanUndoCopies(store, now = Date.now(), {browserRestarted = false} = {}) {
+  const all = await store.list();
+  const gone = new Set(surplusCopies(all, now));
+  // The mark can be out of date (a PIN was set while the import ran), so the
+  // rows themselves decide.
+  if (browserRestarted) for (const e of all) if (e.sessionOnly && await store.needsOldSession(e.id)) gone.add(e.id);
+  for (const id of gone) await store.remove(id);
 }
 
 // What undoing does, given the values before the import, right after it, and
@@ -164,8 +170,8 @@ export function undoRun(entry, plan, {includeChanged = false} = {}) {
 // → {cancelled} | {started} | {plan, note?}
 export async function confirmUndo({shown, load, includeChanged, cancelled, start}) {
   const sign = p => JSON.stringify([...p.restore, ...p.remove].map(r => [r.id, heldBack(r), r.values]));
-  const fresh = await load();
-  if (cancelled()) return {cancelled: true};
+  const fresh = await load(); // undefined: the PIN was asked for and not given
+  if (!fresh || cancelled()) return {cancelled: true};
   if (sign(fresh) !== sign(shown)) return {plan: fresh, note: "Some of these records changed while this was open. Check the numbers again."};
   const run = undoRun(fresh.entry, fresh, {includeChanged});
   if (!run) return {plan: fresh};
@@ -176,7 +182,8 @@ const STILL_RUNNING = "This import is still running, here or in another Salesfor
 
 // retrieve(object, ids, fields) → records or null each, in any order;
 // query(soql) → records. store: {put(entry), list(), remove(id),
-// addRows(id, kind, rows), rows(id, kind)}. org(): {id, host} of the open org.
+// addRows(id, kind, rows) → {sessionOnly}, rows(id, kind), ids(id, kind)}; rows
+// with record values may need the PIN to read back, their Ids never do. org(): {id, host} of the open org.
 // isLive(id): is that run still going, here or in another tab? exclusive(id,
 // f): runs f unless another tab is already finishing that copy. bulkJob(id) →
 // {state, success?}: a Bulk job and, once it ended, its successful-records file.
@@ -215,7 +222,7 @@ export function createImportUndo({retrieve, query, store, org, isLive = async ()
 
   const slim = (r, fields) => [r.Id, ...fields.map(f => (r[f] === undefined ? null : r[f]))];
   const wide = (rows, fields) => new Map(rows.map(a => [id15(a[0]), Object.fromEntries([["Id", a[0]], ...fields.map((f, i) => [f, a[i + 1]])])]));
-  const idsOf = async (id, kind) => (await store.rows(id, kind)).map(a => a[0]);
+  const idsOf = (id, kind) => store.ids(id, kind);
 
   async function setEntry(e) {
     await store.put(e);
@@ -243,7 +250,10 @@ export function createImportUndo({retrieve, query, store, org, isLive = async ()
       }
       entry.counts.restore = old.size;
       await store.put(entry);
-      if (old.size) await store.addRows(run.id, "before", [...old.values()].map(r => slim(r, u.fields)));
+      if (old.size) {
+        const {sessionOnly} = (await store.addRows(run.id, "before", [...old.values()].map(r => slim(r, u.fields)))) || {};
+        if (sessionOnly) entry.sessionOnly = true;
+      }
     } catch (e) {
       await store.remove(run.id).catch(() => {});
       throw e;
@@ -303,10 +313,10 @@ export function createImportUndo({retrieve, query, store, org, isLive = async ()
     if (unknown && entry.operation !== "update") notes.push(`${unknown} row(s) had no answer from Salesforce. If they were created, an undo can't find them.`);
     else if (unknown == null && entry.operation !== "update") notes.push("This import was cut off. Records created by the last rows sent may be missing here.");
 
-    const old = wide(await store.rows(entry.id, "before"), entry.fields);
+    const old = [...new Map((await idsOf(entry.id, "before")).map(id => [id15(id), id])).values()];
     const unsure = unknown !== 0 || (bulk && success == null) || !!(w && w.failed);
     const savedSet = new Set(saved.map(id15));
-    const mine = [...old].filter(([k]) => unsure || savedSet.has(k)).map(([, o]) => o.Id);
+    const mine = old.filter(id => unsure || savedSet.has(id15(id)));
     if (!mine.length && !created.length && !notes.length) { await forget(entry.id); return; }
 
     // Again (its result files were fetched later): only what is new is read. The

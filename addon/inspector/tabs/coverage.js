@@ -7,6 +7,7 @@ import {useTestRun, TestRunPanel, CoverageLines} from "./coverage-run.js";
 import {queryAll} from "../shared/query.js";
 import {coveringTestClasses, isSfId} from "../../core/test-run.js";
 import {confirmDialog} from "../../ui/confirm.js";
+import {orgKind} from "../shared/production.js";
 
 const h = React.createElement;
 
@@ -103,17 +104,12 @@ function CoverageTab() {
   //     handler above is exactly what the coverage tab always used.
   const runAll = async () => {
     if (running) return;
-    let sandbox = null;
-    try {
-      const o = await sfConn.rest(`/services/data/v${apiVersion}/query/?q=` +
-        encodeURIComponent("SELECT IsSandbox FROM Organization"), {useCache: false});
-      sandbox = !!(o.records && o.records[0] && o.records[0].IsSandbox);
-    } catch (e) { /* unknown: warn as if production */ }
-    const ok = await confirmDialog(sandbox
-      ? {title: "Run all local tests?", message: "Every local test class in this sandbox runs, then the table reloads.",
+    const kind = await orgKind(); // "" = could not tell: warn as if production
+    const ok = await confirmDialog(kind && kind !== "production"
+      ? {title: "Run all local tests?", message: "Every local test class in this org runs, then the table reloads.",
         confirmLabel: "Run all tests"}
       : {title: "Run all tests in production?",
-        message: (sandbox === null ? "Could not tell whether this org is a sandbox. " : "") +
+        message: (kind ? "" : "Could not tell whether this org is a sandbox. ") +
           "This runs every local test in PRODUCTION. It can take a long time and holds up deployments.",
         confirmLabel: "Run all tests", danger: true});
     if (!ok || unmountRef.current.signal.aborted) return;

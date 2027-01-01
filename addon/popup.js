@@ -18,7 +18,7 @@ function activeTabId() {
   }));
 }
 
-function Unlock({onDone, afterUpdate}) {
+function Unlock({onDone, afterUpdate, timedOut}) {
   const [pin, setPin] = React.useState("");
   const [error, setError] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -33,7 +33,7 @@ function Unlock({onDone, afterUpdate}) {
   return h("form", {onSubmit: submit},
     h("p", {className: "ol-hint"}, afterUpdate
       ? "SaralForce was updated, so your saved logins are locked. They are all still here: enter your PIN to unlock them."
-      : "Enter your SaralForce PIN to unlock your saved logins."),
+      : (timedOut ? "Locked because it was not used for a while. " : "") + "Enter your SaralForce PIN to unlock your saved logins."),
     h("div", {className: "ol-pw"},
       h("input", {className: "ol-input", type: "password", autoFocus: true, autoComplete: "off", "aria-label": "PIN",
         placeholder: "PIN", value: pin, onChange: e => setPin(e.target.value)}),
@@ -77,7 +77,7 @@ function App() {
       h("p", {style: {margin: "0 0 10px"}}, `Save up to ${MAX_ORGS} Salesforce logins (Production, Sandbox or My Domain) and sign in with one click.`),
       h("button", {className: "ol-btn ol-btn-primary", onClick: openManager}, status.setUp ? "+ Add a login" : "Set up Org Logins"));
   } else if (!status.unlocked) {
-    body = h(Unlock, {onDone: setStatus, afterUpdate: status.afterUpdate});
+    body = h(Unlock, {onDone: setStatus, afterUpdate: status.afterUpdate, timedOut: status.timedOut});
   } else {
     const q = query.trim().toLowerCase();
     const orgs = [...status.orgs]

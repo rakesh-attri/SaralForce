@@ -167,6 +167,16 @@ const SHOTS = {
     await wait(page, 400);
     await show(page, ".md-top", 10);
   },
+  "production-warning": async (page) => {
+    await fetch(`${BASE_URL}/mock-org?production=1`);
+    try {
+      await page.reload();
+      await tab(page, "apex");
+      await page.waitForSelector(".prod-bar");
+      await setTextarea(page, "textarea", "update [SELECT Id FROM Account WHERE Industry = null];");
+      await click(page, /^Execute$/, 800);
+    } finally { await fetch(`${BASE_URL}/mock-org?production=0`); }
+  },
   "palette": async (page) => {
     await page.keyboard.press("Control+k");
     await page.locator(".cmdk-input").fill("acc");

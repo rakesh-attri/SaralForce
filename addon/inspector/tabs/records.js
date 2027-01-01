@@ -9,6 +9,7 @@ import {ffGetSession, ffSetSession, useFfSession} from "../shared/session-state.
 import {ffApiPath, ffAutoApi, ffApiModeOf, ffDescribeObject} from "../shared/describe.js";
 import {RelatedPanel, HistoryPanel} from "../shared/record-nav-ui.js";
 import {isInspectorTab} from "../shared/inspector-tab.js";
+import {okInProduction} from "../shared/production.js";
 
 // The inspector opened in its own browser tab has no Salesforce page to follow.
 const inTab = isInspectorTab();
@@ -263,6 +264,8 @@ function RecordDetailCore({detail, loading, onBack, onSave, nav}) {
     setSaveErr(null);
     setSaveMsg(null);
     try {
+      if (!await okInProduction("record-save", {title: "Save to production?", confirmLabel: "Save",
+        message: `${changed.length} field${changed.length === 1 ? "" : "s"} of this ${detail.obj} record will change: ${changed.slice(0, 8).map(r => r.api).join(", ")}${changed.length > 8 ? "…" : ""}.`})) return;
       const payload = {};
       for (const r of changed) payload[r.api] = coerceDetailValue(r, drafts[r.api]);
       await onSave(detail.obj, detail.id, payload);

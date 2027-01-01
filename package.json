@@ -1,12 +1,13 @@
 {
   "name": "saralforce",
-  "version": "2.4.9",
+  "version": "2.5.0",
   "description": "AI-Powered Salesforce Object & Field Creator Chrome Extension",
   "private": true,
   "scripts": {
     "copy-react": "node scripts/copy-react.cjs",
     "lint": "eslint .",
-    "test": "node --test \"test/unit/*.test.js\"",
+    "test": "node --test --test-concurrency=4 \"test/unit/*.test.js\"",
+    "test:e2e": "node --test --test-concurrency=2 --test-timeout=120000 \"test/e2e/*.test.js\"",
     "package": "node scripts/package.js",
     "dev": "node scripts/dev-server.js",
     "snapshots": "node scripts/visual-snapshots.js",

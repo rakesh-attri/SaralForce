@@ -76,6 +76,7 @@ async function connectedOrg() {
   v = await storeToken(v, key, {id, refreshToken: "RT1", instanceUrl: "https://" + HOST});
   local.data[VAULT_KEY] = v;
   session.data.sfoc_vault_key = await exportKey(key);
+  session.data.sfoc_vault_used = {at: Date.now()};
   opened.length = 0;
   return {id, key, token: () => decrypt(key, local.data[VAULT_KEY].orgs[0].token)};
 }

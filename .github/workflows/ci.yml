@@ -22,3 +22,21 @@ jobs:
         with:
           name: saralforce-extension
           path: dist/*.zip
+
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # Chrome and Edge are already on GitHub's machines.
+      - run: npm run test:e2e
+        env:
+          BROWSER_CHANNEL: chrome
+      # Chrome no longer loads an unpacked extension from the command line; Edge does.
+      - run: node --test test/e2e/extension.test.js
+        env:
+          BROWSER_CHANNEL: msedge
