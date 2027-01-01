@@ -255,3 +255,18 @@ test("a hard delete has no undo; a delete without Ids saved keeps nothing", asyn
   await t.go(importSpec("delete", [{Id: A}], {fields: []}));
   assert.equal(t.undo.get().length, 0);
 });
+
+test("a Bulk delete is undone from its result file", async () => {
+  const org = fakeOrg({[A]: {Name: "A"}, [B]: {Name: "B"}});
+  const bulk = {
+    create: async () => ({id: "750", state: "Open"}), upload: async () => {}, close: async () => {}, status: async () => ({state: "JobComplete"}),
+    poll: async () => { await org.collections("delete", [A, B]); return {id: "750", state: "JobComplete", numberRecordsProcessed: 2, numberRecordsFailed: 0}; },
+    results: async (id, kind) => (kind === "successfulResults" ? `sf__Id,sf__Created,Id\n${A},false,${A}\n${B},false,${B}\n` : "Id\n")
+  };
+  const t = setup(org, {bulk});
+  await t.go(importSpec("delete", [{Id: A}, {Id: B}], {mode: "bulk", fields: []}));
+  const [entry] = t.undo.get();
+  assert.deepEqual([entry.counts.undelete, entry.note], [2, ""]);
+  await t.go(undoRun(entry, await t.undo.plan(entry.id)));
+  assert.equal(org.db.size, 2);
+});

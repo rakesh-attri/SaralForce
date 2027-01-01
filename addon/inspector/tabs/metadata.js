@@ -815,7 +815,7 @@ function MetadataTab() {
           h("span", {className: "md-kind-ico t-" + k.tone, "aria-hidden": "true"}, k.icon),
           h("span", null, k.label),
           lists[k.id] && h("span", {className: "md-kind-count"}, lists[k.id].length)))),
-      kind && h("button", {className: "btn btn-primary btn-sm md-new-btn", onClick: openNew, "data-tour": "metadata-new"},
+      kind && !kind.readOnly && h("button", {className: "btn btn-primary btn-sm md-new-btn", onClick: openNew, "data-tour": "metadata-new"},
         "＋ New " + (NEW_LABEL[kind.id] || kind.label))),
     kindId !== "guide" && h("div", {className: "md-pkg-bar"},
       h("span", {className: "md-pkg-ico", "aria-hidden": "true"}, "📦"),
@@ -904,7 +904,7 @@ function MetadataTab() {
                   h("span", {className: "md-kind-tile lg t-" + kind.tone, "aria-hidden": "true"}, kind.icon),
                   h("div", {className: "md-placeholder-t"}, kind.label),
                   h("div", {className: "insp-meta"}, KIND_HINT[kind.id]),
-                  h("button", {className: "btn btn-secondary btn-sm", onClick: openNew}, "＋ New " + (NEW_LABEL[kind.id] || kind.label))))),
+                  !kind.readOnly && h("button", {className: "btn btn-secondary btn-sm", onClick: openNew}, "＋ New " + (NEW_LABEL[kind.id] || kind.label))))),
     newOpen && kind && h(NewDialog, {
       kind: kind.id, versions, objects, busy, error: deployErr, prefill,
       onClose: () => { setNewOpen(false); setDeployErr(null); },
@@ -928,6 +928,7 @@ const KIND_HINT = {
   aura: "Pick a component to read its definitions.",
   flows: "Pick a flow to see what starts it and each step it runs, in order.",
   rules: "Pick a rule to read its formula and error message.",
+  agents: "Pick an agent to see its subagents, what is behind each action, and what its user can access.",
   cmdt: "Pick a custom metadata type to see its fields and records, or add a record.",
 };
 

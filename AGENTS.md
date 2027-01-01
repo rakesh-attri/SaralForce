@@ -20,6 +20,9 @@ older version found in existing code must be replaced with the latest one.
   releases a year (Spring, Summer, Winter); check the current GA version before starting
   work and bump both constants if a newer one is out. Use Bulk API 2.0, never Bulk v1 or
   SOAP `login()`.
+  Exception: the Events tab uses the Streaming API (CometD) at the current version.
+  Salesforce recommends the Pub/Sub API instead, but it is gRPC, which a browser can't call
+  directly. Switch when Salesforce offers a way that works from a browser.
 - **Browser extension:** MV3 APIs only (`chrome.action`, `chrome.scripting`, service
   worker). No MV2-era APIs.
 - **AI providers:** use each provider's current API version header and endpoint, and keep

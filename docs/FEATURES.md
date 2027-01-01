@@ -137,6 +137,8 @@ A query workbench with an editor, field explorer and results grid.
 | **Autocomplete** | Suggestions as you type: objects after `FROM`, fields, relationship paths (`Owner.Profile.Name`, up to 5 levels), child relationships inside sub-queries, `FIELDS(ALL)`, `COUNT()` and clause keywords. Arrow keys move, **Enter/Tab** accepts, **Esc** closes. |
 | Field explorer | Fields of the `FROM` object grouped by Standard / Custom / Relationships / Picklist / Formula. Click to insert. **Ctrl+Space** inserts every field. |
 | Tooling API / Recycle Bin | Toggles: query setup objects, or include deleted rows (`queryAll`). |
+| ✏️ **Restore from the Recycle Bin** | With Recycle Bin on, tick deleted rows and press **Restore selected** (the query needs `Id`). SaralForce checks which ones are still in the Recycle Bin, asks, and restores them with SOAP `undelete()`, 200 per call, with progress, **Stop** and result files. Child records deleted along with them come back too. |
+| **Plan** | Asks Salesforce how it would run the query, without running it (query plan, a Salesforce Beta): whether it is selective, which index leads, what each plan costs, and why other filters could not use an index. ✨ **How do I make it faster?** suggests a better filter or an index. |
 | Results | Sort by any column, search inside results, tick rows, **Download** CSV (ticked rows or all). |
 | **Paging** | 300 rows per page with Prev/Next; every fetched row is reachable. |
 | **Fetch more rows** | When a query returns more than 20,000 rows, continue from where it stopped (honest "x of y" totals). |
@@ -193,7 +195,7 @@ A query workbench with an editor, field explorer and results grid.
 | Closing the panel | A **Bulk** job runs in Salesforce: close the panel, open Import again later in this browser and it is followed again by its job id. A **Data API** import (and a Bulk upload) needs the panel open: you are warned before closing, and on return Import says what was saved, which rows have an unknown outcome and what was not sent. |
 | Result files | Success / Failed / Unprocessed files pulled from Salesforce (also when a job ends as Failed), with real record Ids for upserts, plus **records not sent**. If a file cannot be fetched, the counts come from the job and **Get result files** tries again. |
 | **Outcome unknown** | If the connection breaks or times out during a Data API call, Salesforce may have saved those rows. They are not called failed: the import stops, and they are listed in their own file so you can check them in Salesforce before importing again. |
-| ✏️ **Undo an import** | **Keep an undo copy** (on by default) copies the old values of the records an insert, update or upsert will change, before anything is sent; if that fails, nothing is imported. **Undo…** shows what it would do first: created records are deleted (to the Recycle Bin), changed records get their old values back in the fields the import changed. Only rows Salesforce confirmed as saved count as the import's. Records changed again since, and records that changed without that confirmation (the connection broke), are left alone unless you tick them. An import that is still running, here or in another tab, can't be undone; one whose panel was closed is finished from its Bulk job or its notes first. The last 5 imports per org, for 7 days, up to 50,000 rows (upsert: 10,000), kept in this browser. Old values are encrypted with your **Org Logins PIN**: importing never asks for it, undoing does. Without a PIN an import can be undone until the browser closes. **Forget** deletes a copy. Triggers and flows run again on undo; emails and records made by automation are not taken back. Deletes have no undo here: use the Recycle Bin. |
+| ✏️ **Undo an import** | **Keep an undo copy** (on by default) copies the old values of the records an insert, update or upsert will change, before anything is sent; if that fails, nothing is imported. **Undo…** shows what it would do first: created records are deleted (to the Recycle Bin), changed records get their old values back in the fields the import changed. Only rows Salesforce confirmed as saved count as the import's. Records changed again since, and records that changed without that confirmation (the connection broke), are left alone unless you tick them. An import that is still running, here or in another tab, can't be undone; one whose panel was closed is finished from its Bulk job or its notes first. The last 5 imports per org, for 7 days, up to 50,000 rows (upsert: 10,000), kept in this browser. Old values are encrypted with your **Org Logins PIN**: importing never asks for it, undoing does. Without a PIN an import can be undone until the browser closes. **Forget** deletes a copy. Triggers and flows run again on undo; emails and records made by automation are not taken back. Undoing a **delete** brings the records that are still in the Recycle Bin back. Hard deletes can't be undone. |
 
 ---
 
@@ -224,6 +226,21 @@ Open a log and switch **Lines → ⏱ Profile**:
 | ✨ How to speed this up | AI suggestions from the summary (the raw log is never sent). |
 
 The log needs timing events: Apex Code at FINE or Apex Profiling at INFO.
+
+### 8.2 Event monitor 📡
+
+The **Events** tab shows platform events and change data capture live.
+
+| You can | Details |
+|---|---|
+| 👁 Watch | Add up to 10 platform events, change events or channels (pick from the list or type one, e.g. `/data/My__chn`), then **Watch**. It goes on while you use other tools and stops when SaralForce closes. |
+| Start with | New events only, all that Salesforce still has (up to 72 hours), or events after a replay Id. |
+| Pause · Resume | **Resume where I paused** also brings the events sent in between. After a lost connection this happens by itself; where a gap can't be filled, it says so. |
+| Filter · CSV | Search any field or value; open an event for its full JSON; download the listed events. The newest 2,000 are listed. |
+| ✏️ Publish test event | Prefilled from the event's fields. Always asks first: triggers, flows and outside systems react to it for real. |
+
+Every delivered event counts toward the org's daily event allowance, which the tab shows. Change events
+arrive only for objects selected in Setup → Change Data Capture. Uses the Streaming API (CometD).
 
 ## 9. API Explorer
 
@@ -449,7 +466,18 @@ default) · handlers and registered events · controller actions · child compon
 > Custom metadata has no on/off switch of its own — "enabling" usually means changing a
 > record's value (for example a checkbox field), which the editable grid does.
 
-### 13.10 Schema (any object) 👁
+### 13.10 Agents (Agentforce) 👁 ✨
+
+| You can | Details |
+|---|---|
+| List | Every Agentforce agent of the org with its versions; the active version opens first (●). |
+| Agent | Its subagents (topics) with scope and instructions, the actions of each, and the flow, Apex class or prompt template behind every action. Actions shared between agents are looked up too. |
+| Access | The user the agent runs as, its permission sets and object permissions, a warning for Modify / View All Data, and Apex actions that user is not allowed to run. |
+| Raw metadata | The files as Salesforce returns them. Anything SaralForce doesn't recognise is named and left for you to read here, never guessed. |
+
+Read-only. Needs API 68 (Winter '27) in the org; older agents that were not upgraded are not listed.
+
+### 13.11 Schema (any object) 👁
 
 | You can | Details |
 |---|---|
@@ -460,7 +488,7 @@ default) · handlers and registered events · controller actions · child compon
 | **Data quality** | Profiles the newest 200 / 1,000 / 2,000 records: fill rate per field, distinct and most common values, extreme numbers, inactive picklist values and likely duplicates (same name, email, phone…), with a quality score. ✨ **AI review** turns it into top problems and quick wins. One query; nothing is changed. |
 | Export | **Download schema JSON**, **Copy SOQL** (all fields), **Open in Object Manager ↗**, add the object to package.xml. |
 
-### 13.11 Create new metadata — **＋ New** ✏️ ✨
+### 13.12 Create new metadata — **＋ New** ✏️ ✨
 
 Every form validates names before anything is sent. **Create** opens the generated files in
 the **draft editor** (nothing is saved to the org yet); **✓ Deploy** creates it in the org.
@@ -494,13 +522,13 @@ the **draft editor** (nothing is saved to the org yet); **✓ Deploy** creates i
 > In **production**, Apex deploys run tests: include a test class in the draft (the AI writes one)
 > so only that test runs; otherwise all local tests run.
 
-### 13.12 package.xml basket
+### 13.13 package.xml basket
 
 Add any class, trigger, page, component, flow, rule, object, custom metadata type or single
 custom metadata record with **＋ package.xml**. The bar at the top shows the count;
 **Download package.xml** (sorted, de-duplicated, your API version) or **Clear**.
 
-### 13.13 Org Handbook 👁 ✨
+### 13.14 Org Handbook 👁 ✨
 
 For someone who just joined: what the business does, how its records move through their stages, and every flow explained step by step with a simple diagram. **Build the handbook** reads the org once (read-only, Cancel stops it); it is then **kept in this browser** per org, so it opens straight away next time, even after a reload, with its ELI5 notes; **↻ Refresh** reads the org again. **⬇ HTML** downloads the whole handbook as one page (every process table and every flow's simple diagram, story and ELI5; share it or print it to PDF); **⬇ Markdown** does the same with Mermaid diagrams for a wiki or Git.
 
@@ -554,6 +582,7 @@ The Data Mapper list is gathered from every place a mapper can be kept: OmniData
 |---|---|
 | Organization | Name, instance, edition, sandbox/production, customizable objects. |
 | Org Limits | Data/file storage and daily API requests as bars; other limits listed. |
+| **Limits over time** | Storage, API, async Apex, Bulk, streaming and email use as small charts (or a table), with a warning from 80% and the date a limit would be reached at this pace, when the trend is steady. One point every 6 hours at most, only while SaralForce is open, 90 days per org; **Clear** deletes them. |
 | Permission Sets | Counts (total, licensed, groups) and a searchable list. |
 | Setup Audit Trail | Newest 200 setup changes, searchable, copy a row. |
 | Apex Jobs · Login History | Recent async jobs and logins with status. |
@@ -720,6 +749,10 @@ Sandbox manager, run from **production** (sign in to it in this browser as an ad
 | Understand what a flow does? | **Yes** — Metadata → Flows → **Steps** (or ✨ Explain). |
 | Create an LWC? | **Yes** — from 5 real templates or ✨ **Build with AI**; edit, then deploy. |
 | Build a package.xml? | **Yes** — **＋ package.xml** on any item, then **Download**. |
+| Get deleted records back? | **Yes** — SOQL with **Recycle Bin** on → tick them → **Restore selected**; or Import → **Undo an import** for a delete you ran here. |
+| See why a query is slow? | **Yes** — SOQL → **Plan**. |
+| Watch platform events live? | **Yes** — **Events**. |
+| See what an Agentforce agent can do? | **Yes** — Metadata → **Agents**. |
 | Query more than 20,000 rows? | **Yes** — SOQL → **Fetch more rows**, or Export with **Bulk API 2.0**. |
 | Use it without an AI key? | **Yes** — only the ✨ features need one. |
 | Add fields to an object that already exists? | **Yes** — AI Object Builder → **✎ Edit an existing object**. |
